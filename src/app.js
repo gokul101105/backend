@@ -6,6 +6,7 @@ import menuRoutes from './routes/menuRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
 import adminAuthRoutes from './routes/adminAuthRoutes.js'
 import adminUserRoutes from './routes/adminUserRoutes.js'
+import workspaceRoutes from './routes/workspaceRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
 import { uploadsDir } from './middleware/upload.js'
@@ -26,6 +27,7 @@ app.use(cors((req, callback) => {
   const isPublic = config.publicOrigins.size === 0 || config.publicOrigins.has(origin)
   callback(null, { origin: Boolean(origin && (isAdmin || isPublic)), credentials: isAdmin })
 }))
+app.use('/api/admin/workspace', workspaceRoutes(guards))
 app.use(express.json())
 const publicImages = express.static(uploadsDir, { setHeaders: res => res.set('X-Content-Type-Options', 'nosniff') })
 app.use('/uploads', (req, res, next) => {

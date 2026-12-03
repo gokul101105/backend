@@ -8,7 +8,17 @@ Supply `ADMIN_OWNER_EMAIL` and `ADMIN_OWNER_PASSWORD` to the command's environme
 
 Run `npm run dev` in `backend` and `admin`. Open the admin at `http://localhost:5174` and sign in as the owner. Use **Users → Add staff user** to create staff accounts. Give each staff member the displayed temporary password privately. They will set a new password on first sign-in. The owner can reset a staff password or deactivate a staff account from the same screen.
 
-For owner recovery, supply a new `ADMIN_OWNER_PASSWORD` and run `npm run auth:reset-owner-password`. This revokes the owner's previous sessions. Admin accounts and sessions are kept in MongoDB. The admin's **Reset demo data** action affects browser-local demo records.
+For owner recovery, supply a new `ADMIN_OWNER_PASSWORD` and run `npm run auth:reset-owner-password`. This revokes the owner's previous sessions. Admin accounts and sessions are kept in MongoDB.
+
+## Shared orders and inventory
+
+Use a MongoDB replica set or Atlas cluster for the shared workspace. MongoDB transactions keep each order, its stock changes, its artwork references, and its inventory entries together.
+
+1. Sign in as the owner on the browser with the catalogue, inventory, and order history you want to use.
+2. From **Set up the shared workspace** on an affected page or in **Settings**, choose **Review data from this browser** or select an existing admin Export JSON file. Review the counts, then confirm the import once. Stock balances are copied directly from the source.
+3. In **Orders → New order**, add regular or custom-print items, choose delivery or pickup, and enter the payment information agreed with the customer. For the same draft, save again if the network fails before a result appears.
+
+The admin reads orders, stock, returns, designs, catalogue settings, and store settings from this shared workspace. Website checkout and browser demo features still use their existing storage. **Reset browser demo data** restores browser demo content, coupons, and custom requests. Back up private artwork by backing up the MongoDB database. Workspace JSON exports contain order details and artwork references.
 
 ## Hosting
 
@@ -18,4 +28,4 @@ In production, run with `NODE_ENV=production` and serve both the admin and API o
 
 ## Tests
 
-Run `npm test` from `backend`. Set `TEST_MONGODB_URI` to a dedicated test MongoDB instance to include the HTTP integration suite. The suite creates and cleans up a uniquely named test database.
+Run `npm test` from `backend`. Set `TEST_MONGODB_URI` for the auth integration tests and `TEST_WORKSPACE_MONGODB_URI` to a dedicated replica set for the shared order integration tests. Each suite creates and cleans up a uniquely named test database.
