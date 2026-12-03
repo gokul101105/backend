@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "test": "node --test",
+    "auth:bootstrap-owner": "node src/utils/manageOwner.js bootstrap",
+    "auth:reset-owner-password": "node src/utils/manageOwner.js reset-password",
     "seed:hero-banners": "node src/utils/seedHeroBanners.js",
     "seed:topbar": "node src/utils/seedTopBar.js",
     "seed:menu": "node src/utils/seedMenu.js",
@@ -15,7 +18,7 @@
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
+    "dotenv": "^16.6.1",
     "express": "^4.21.2",
     "mongoose": "^8.9.0",
     "multer": "^2.5.0"

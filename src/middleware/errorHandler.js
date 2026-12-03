@@ -13,6 +13,9 @@ export function errorHandler(err, req, res, _next) {
   if (err.name === 'MulterError' || /^Only JPG, PNG/.test(err.message)) {
     return res.status(400).json({ message: err.message })
   }
-  console.error(err)
-  res.status(err.status || 500).json({ message: err.message || 'Something went wrong.' })
+  if (err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ message: err.message, code: err.code, fields: err.fields })
+  }
+  console.error(err.name, err.code ?? '')
+  res.status(500).json({ message: 'Something went wrong. Please try again.' })
 }
