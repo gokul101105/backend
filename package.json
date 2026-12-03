@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "seed:hero-banners": "node src/utils/seedHeroBanners.js",
     "seed:topbar": "node src/utils/seedTopBar.js",
-    "seed:menu": "node src/utils/seedMenu.js"
+    "seed:menu": "node src/utils/seedMenu.js",
+    "seed:categories": "node src/utils/seedCategories.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
