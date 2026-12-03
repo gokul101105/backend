@@ -10,6 +10,17 @@ function trimStrings(input) {
   return trimmed
 }
 
+function readInput(req) {
+  const { id, _id, createdAt, updatedAt, __v, ...rawInput } = req.body
+  return trimStrings(rawInput)
+}
+
+function missing() {
+  const error = new Error('Hero banner not found.')
+  error.status = 404
+  return error
+}
+
 export async function listHeroBanners(req, res, next) {
   try {
     const filter = {}
@@ -21,23 +32,42 @@ export async function listHeroBanners(req, res, next) {
   }
 }
 
-export async function saveHeroBanner(req, res, next) {
+export async function getHeroBanner(req, res, next) {
   try {
-    const { id, _id, ...rawInput } = req.body
-    const existingId = id || _id
-    const input = trimStrings(rawInput)
+    const banner = await HeroBanner.findById(req.params.id)
+    if (!banner) throw missing()
+    res.json(banner)
+  } catch (error) {
+    next(error)
+  }
+}
 
-    const banner = existingId
-      ? await HeroBanner.findByIdAndUpdate(existingId, input, { new: true, runValidators: true, upsert: false })
-      : await HeroBanner.create(input)
+export async function createHeroBanner(req, res, next) {
+  try {
+    const banner = await HeroBanner.create(readInput(req))
+    res.status(201).json(banner)
+  } catch (error) {
+    next(error)
+  }
+}
 
-    if (!banner) {
-      const error = new Error('Hero banner not found.')
-      error.status = 404
-      throw error
-    }
+export async function updateHeroBanner(req, res, next) {
+  try {
+    const banner = await HeroBanner.findByIdAndUpdate(req.params.id, readInput(req), {
+      new: true, runValidators: true, upsert: false
+    })
+    if (!banner) throw missing()
+    res.json(banner)
+  } catch (error) {
+    next(error)
+  }
+}
 
-    res.status(existingId ? 200 : 201).json(banner)
+export async function deleteHeroBanner(req, res, next) {
+  try {
+    const banner = await HeroBanner.findByIdAndDelete(req.params.id)
+    if (!banner) throw missing()
+    res.status(204).end()
   } catch (error) {
     next(error)
   }

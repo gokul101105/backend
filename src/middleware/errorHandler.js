@@ -7,6 +7,9 @@ export function errorHandler(err, req, res, _next) {
     const fields = Object.fromEntries(Object.entries(err.errors).map(([key, value]) => [key, value.message]))
     return res.status(400).json({ message: 'Check the highlighted fields.', fields })
   }
+  if (err.name === 'CastError') {
+    return res.status(400).json({ message: 'That record id is not valid.' })
+  }
   if (err.name === 'MulterError' || /^Only JPG, PNG/.test(err.message)) {
     return res.status(400).json({ message: err.message })
   }
