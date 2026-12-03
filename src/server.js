@@ -1,11 +1,13 @@
-import 'dotenv/config'
+import './config/env.js'
 import app from './app.js'
 import { connectDB } from './config/db.js'
+import { initAdminAuth } from './services/adminAuth.js'
 
 const port = process.env.PORT || 4000
 
 async function start() {
   await connectDB()
+  await initAdminAuth()
   app.listen(port, () => console.log(`API listening on http://localhost:${port}`))
 }
 

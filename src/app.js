@@ -4,21 +4,52 @@ import heroBannerRoutes from './routes/heroBannerRoutes.js'
 import topBarRoutes from './routes/topBarRoutes.js'
 import menuRoutes from './routes/menuRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
+import adminAuthRoutes from './routes/adminAuthRoutes.js'
+import adminUserRoutes from './routes/adminUserRoutes.js'
+import { adminAuthConfig } from './config/adminAuth.js'
+import { adminGuards } from './middleware/adminAuth.js'
 import { uploadsDir } from './middleware/upload.js'
 import { errorHandler, notFound } from './middleware/errorHandler.js'
 
 const app = express()
-const allowedOrigins = (process.env.CORS_ORIGIN || '').split(',').map(origin => origin.trim()).filter(Boolean)
+const config = adminAuthConfig()
+const guards = adminGuards(config)
+app.set('trust proxy', config.proxyHops)
 
-app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : true }))
+app.use((_req, res, next) => {
+  res.vary('Origin')
+  next()
+})
+app.use(cors((req, callback) => {
+  const origin = req.get('Origin')
+  const isAdmin = config.adminOrigins.has(origin)
+  const isPublic = config.publicOrigins.size === 0 || config.publicOrigins.has(origin)
+  callback(null, { origin: Boolean(origin && (isAdmin || isPublic)), credentials: isAdmin })
+}))
 app.use(express.json())
-app.use('/uploads', express.static(uploadsDir))
+const publicImages = express.static(uploadsDir, { setHeaders: res => res.set('X-Content-Type-Options', 'nosniff') })
+app.use('/uploads', (req, res, next) => {
+  if (!/\.(?:jpe?g|png|webp)$/i.test(req.path)) return next()
+  publicImages(req, res, next)
+})
 
+app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
-app.use('/api/hero-banners', heroBannerRoutes)
-app.use('/api/topbar', topBarRoutes)
-app.use('/api/menu', menuRoutes)
-app.use('/api/uploads', uploadRoutes)
+app.use('/api/admin/auth', adminAuthRoutes(config, guards))
+app.use('/api/admin/users', adminUserRoutes(guards))
+
+function contentAccess(req, res, next) {
+  if (['GET', 'HEAD'].includes(req.method) && req.query.active === 'true') return next()
+  guards.requireSession(req, res, error => {
+    if (error) return next(error)
+    guards.requireReady(req, res, next)
+  })
+}
+
+app.use('/api/hero-banners', contentAccess, heroBannerRoutes)
+app.use('/api/topbar', contentAccess, topBarRoutes)
+app.use('/api/menu', contentAccess, menuRoutes)
+app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 
 app.use(notFound)
 app.use(errorHandler)
