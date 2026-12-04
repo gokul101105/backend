@@ -4,6 +4,7 @@ import heroBannerRoutes from './routes/heroBannerRoutes.js'
 import topBarRoutes from './routes/topBarRoutes.js'
 import menuRoutes from './routes/menuRoutes.js'
 import categoryRoutes from './routes/categoryRoutes.js'
+import productRoutes from './routes/productRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
 import adminAuthRoutes from './routes/adminAuthRoutes.js'
 import adminUserRoutes from './routes/adminUserRoutes.js'
@@ -52,6 +53,7 @@ function contentAccess(req, res, next) {
 app.use('/api/hero-banners', contentAccess, heroBannerRoutes)
 app.use('/api/topbar', contentAccess, topBarRoutes)
 app.use('/api/menu', contentAccess, menuRoutes)
+app.use('/api/products', contentAccess, productRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)
