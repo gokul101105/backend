@@ -29,10 +29,12 @@ function prepareVariants(input, baseSku, taken, fields) {
     const key = field => id + '.' + field
     const color = clean(variant.color)
     const colorKey = color.toLowerCase()
+    const hex = clean(variant.hex).toLowerCase()
     const sku = clean(variant.sku).toUpperCase() || suggestVariantSku(baseSku, color, index === 0, reserved)
     if (claimedIds.has(id)) fields.variants = 'Each colour must have a unique variant ID.'
     if (!color) fields[key('color')] = 'Choose a colour.'
     else if (claimedColors.has(colorKey)) fields[key('color')] = 'This colour is already on the product.'
+    if (!/^#[0-9a-f]{6}$/.test(hex)) fields[key('hex')] = 'Choose a colour swatch.'
     if (!sku) fields[key('sku')] = 'Enter a SKU or a base SKU and colour.'
     else if (taken.has(sku) || claimedSkus.has(sku)) fields[key('sku')] = 'This SKU is already in use.'
     claimedIds.add(id)
@@ -57,7 +59,7 @@ function prepareVariants(input, baseSku, taken, fields) {
       if (!whole(units) || Number(units) < 0) fields[key(size)] = 'Enter a whole number of zero or more.'
       return [size, Number(units)]
     }))
-    return { id, color, sku, stock, priceOverride, mrpOverride, images: prepareImages(variant.images, fields, key('images')) }
+    return { id, color, hex, sku, stock, priceOverride, mrpOverride, images: prepareImages(variant.images, fields, key('images')) }
   })
 }
 
