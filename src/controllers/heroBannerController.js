@@ -1,6 +1,6 @@
 import HeroBanner from '../models/HeroBanner.js'
 
-const STRING_FIELDS = ['eyebrow', 'title', 'text', 'link', 'imageUrl', 'imageUrlMobile']
+const STRING_FIELDS = ['link', 'imageUrl', 'buttonLabel', 'buttonPosition', 'buttonColor']
 
 function trimStrings(input) {
   const trimmed = { ...input }
@@ -25,7 +25,7 @@ export async function listHeroBanners(req, res, next) {
   try {
     const filter = {}
     if (req.query.active === 'true') filter.active = true
-    const banners = await HeroBanner.find(filter).sort({ order: 1, createdAt: 1 })
+    const banners = await HeroBanner.find(filter).sort({ createdAt: 1 })
     res.json(banners)
   } catch (error) {
     next(error)

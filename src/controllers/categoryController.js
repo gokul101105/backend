@@ -21,6 +21,25 @@ export async function listCategories(req, res, next) {
   }
 }
 
+// Accepts either the Mongo _id or the category's slug — admin screens that
+// only know the slug (e.g. the catalogue's own category list) can delete
+// without first resolving an _id.
+export async function deleteCategory(req, res, next) {
+  try {
+    const { idOrSlug } = req.params
+    const filter = idOrSlug.match(/^[0-9a-f]{24}$/i) ? { _id: idOrSlug } : { slug: idOrSlug }
+    const category = await Category.findOneAndDelete(filter)
+    if (!category) {
+      const error = new Error('Category not found.')
+      error.status = 404
+      throw error
+    }
+    res.status(204).end()
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function saveCategory(req, res, next) {
   try {
     const { id, _id, ...rawInput } = req.body

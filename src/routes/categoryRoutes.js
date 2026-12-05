@@ -1,9 +1,10 @@
 import { Router } from 'express'
-import { listCategories, saveCategory } from '../controllers/categoryController.js'
+import { deleteCategory, listCategories, saveCategory } from '../controllers/categoryController.js'
 
 const router = Router()
 
 router.get('/', listCategories)
 router.post('/', saveCategory)
+router.delete('/:idOrSlug', deleteCategory)
 
 export default router

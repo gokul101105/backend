@@ -11,7 +11,7 @@ import adminUserRoutes from './routes/adminUserRoutes.js'
 import workspaceRoutes from './routes/workspaceRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
-import { uploadsDir } from './middleware/upload.js'
+import { serveImage } from './controllers/uploadController.js'
 import { errorHandler, notFound } from './middleware/errorHandler.js'
 
 const app = express()
@@ -31,11 +31,9 @@ app.use(cors((req, callback) => {
 }))
 app.use('/api/admin/workspace', workspaceRoutes(guards))
 app.use(express.json())
-const publicImages = express.static(uploadsDir, { setHeaders: res => res.set('X-Content-Type-Options', 'nosniff') })
-app.use('/uploads', (req, res, next) => {
-  if (!/\.(?:jpe?g|png|webp)$/i.test(req.path)) return next()
-  publicImages(req, res, next)
-})
+// Uploaded images are stored in MongoDB (see services/imageStore.js), not on
+// disk — this reads the binary straight out of the database for each request.
+app.get('/uploads/:id', serveImage)
 
 app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
@@ -54,6 +52,7 @@ app.use('/api/hero-banners', contentAccess, heroBannerRoutes)
 app.use('/api/topbar', contentAccess, topBarRoutes)
 app.use('/api/menu', contentAccess, menuRoutes)
 app.use('/api/products', contentAccess, productRoutes)
+app.use('/api/categories', contentAccess, categoryRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)
