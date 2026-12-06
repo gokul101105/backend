@@ -5,6 +5,7 @@ import topBarRoutes from './routes/topBarRoutes.js'
 import menuRoutes from './routes/menuRoutes.js'
 import categoryRoutes from './routes/categoryRoutes.js'
 import productRoutes from './routes/productRoutes.js'
+import collectionRoutes from './routes/collectionRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
 import adminAuthRoutes from './routes/adminAuthRoutes.js'
 import adminUserRoutes from './routes/adminUserRoutes.js'
@@ -53,6 +54,7 @@ app.use('/api/topbar', contentAccess, topBarRoutes)
 app.use('/api/menu', contentAccess, menuRoutes)
 app.use('/api/products', contentAccess, productRoutes)
 app.use('/api/categories', contentAccess, categoryRoutes)
+app.use('/api/collections', contentAccess, collectionRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)

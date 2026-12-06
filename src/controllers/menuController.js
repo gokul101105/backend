@@ -13,7 +13,12 @@ function trimStrings(input) {
 export async function listMenuItems(req, res, next) {
   try {
     const filter = {}
-    if (req.query.active === 'true') filter.active = true
+    if (req.query.active === 'true') {
+      filter.active = true
+      // Public reads (nav/footer vs. the homepage's Section items) are
+      // mutually exclusive — the admin's own unfiltered call still sees both.
+      filter.section = req.query.section === 'true' ? { $ne: null } : null
+    }
     const items = await MenuItem.find(filter).sort({ order: 1, createdAt: 1 })
     res.json(items)
   } catch (error) {

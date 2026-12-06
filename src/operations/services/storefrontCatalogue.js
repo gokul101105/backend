@@ -18,12 +18,24 @@ export const saveCatalogueMedia = (kind, changes) => writeData(data => {
   return data.content[key]
 })
 
-export const exportStorefrontCatalogue = () => readData(data => {
-  const displayRows = kind => [...data[kind]].sort((a, b) => a.order - b.order).map(row => {
+function displayRows(data, kind) {
+  return [...data[kind]].sort((a, b) => a.order - b.order).map(row => {
     const url = storefrontImageUrl(data.content[catalogueMediaKeys[kind]][row.slug]?.imageUrl ?? '')
     const base = { slug: row.slug, name: row.name, order: row.order, status: row.status,
       imageUrl: catalogueImageAllowed(url) ? url : '' }
     return kind === 'categories' ? base : { ...base, description: row.description, productIds: row.productIds }
   })
-  return { version: 1, categories: displayRows('categories'), collections: displayRows('collections') }
+}
+
+export const exportStorefrontCatalogue = () => readData(data => (
+  { version: 1, categories: displayRows(data, 'categories'), collections: displayRows(data, 'collections') }
+))
+
+// Public, storefront-facing read of collections — merges each collection's
+// core record with its storefront banner image (stored separately in
+// content.collectionMedia), same shape exportStorefrontCatalogue already
+// produces, just live instead of a manual export snapshot.
+export const listPublicCollections = activeOnly => readData(data => {
+  const rows = displayRows(data, 'collections')
+  return activeOnly ? rows.filter(row => row.status === 'active') : rows
 })

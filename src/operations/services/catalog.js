@@ -188,8 +188,12 @@ function groupingRecord(type, data, input, current) {
   }
   if (type === 'collections') {
     row.description = clean(input.description)
-    row.productIds = [...new Set(input.productIds ?? [])]
-    if (row.productIds.some(id => !data.products.some(product => product.id === id))) fields.productIds = 'One of the selected products is no longer available.'
+    // Drop any id that no longer matches a real product (e.g. it was deleted
+    // since this collection was last saved) instead of blocking the save —
+    // a stale reference shouldn't prevent something as simple as toggling
+    // Active/Inactive. Mirrors the pruning already done when a product is
+    // deleted (see the products.remove beforeRemove hook below).
+    row.productIds = [...new Set(input.productIds ?? [])].filter(id => data.products.some(product => product.id === id))
   }
   checkFields(fields)
   return row
