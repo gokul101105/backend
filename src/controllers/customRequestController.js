@@ -1,0 +1,148 @@
+import { ZipArchive } from 'archiver'
+import sharp from 'sharp'
+import CustomRequest from '../models/CustomRequest.js'
+import CustomizationOption from '../models/CustomizationOption.js'
+import { getImage, saveImage } from '../services/imageStore.js'
+import { checkFields, clean } from '../operations/utils/validate.js'
+
+const MAX_SIDES = 6
+const MAX_FILES_PER_SIDE = 5
+const FIELD_PATTERN = /^design_([a-zA-Z0-9_-]{1,64})$/
+
+// The storefront can't know its field names upfront (a customer may add
+// "sides" like a sleeve or pocket beyond front/back), so every file rides in
+// under `design_<key>` and upload.any() takes whatever arrives; `sidesMeta`
+// (a small JSON array of {key,label}) is what turns that flat file list back
+// into an ordered, labelled set of sides.
+export async function createCustomRequest(req, res, next) {
+  try {
+    const name = clean(req.body?.name)
+    const phone = clean(req.body?.phone)
+
+    let sidesMeta
+    try {
+      sidesMeta = JSON.parse(req.body?.sidesMeta || '[]')
+    } catch {
+      sidesMeta = []
+    }
+    if (!Array.isArray(sidesMeta)) sidesMeta = []
+    sidesMeta = sidesMeta
+      .filter((s) => s && typeof s.key === 'string' && typeof s.label === 'string')
+      .slice(0, MAX_SIDES)
+
+    const filesByKey = new Map()
+    for (const file of req.files ?? []) {
+      const match = FIELD_PATTERN.exec(file.fieldname)
+      if (!match) continue
+      const key = match[1]
+      const list = filesByKey.get(key) ?? []
+      if (list.length < MAX_FILES_PER_SIDE) list.push(file)
+      filesByKey.set(key, list)
+    }
+
+    const totalFiles = sidesMeta.reduce((sum, s) => sum + (filesByKey.get(s.key)?.length ?? 0), 0)
+    const category = clean(req.body?.category)
+    const size = clean(req.body?.size)
+    const color = clean(req.body?.color)
+
+    // Which categories, colours and sizes are offered for customization is
+    // admin-configured (see CustomizationOption / the admin's "Custom" content
+    // tab) — re-check the submission against it server-side so a stale page
+    // or a direct API call can't request a combination the admin never
+    // enabled.
+    const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
+    checkFields({
+      ...(name ? {} : { name: 'Enter your name.' }),
+      ...(phone ? {} : { phone: 'Enter a phone number.' }),
+      ...(totalFiles ? {} : { design: 'Upload at least one design to continue.' }),
+      ...(option ? {} : { category: 'This garment is not available for customization right now.' }),
+      ...(option && !option.colors.includes(color) ? { color: 'Choose an available colour.' } : {}),
+      ...(option && !option.sizes.includes(size) ? { size: 'Choose an available size.' } : {})
+    })
+
+    const sides = await Promise.all(
+      sidesMeta.map(async (s) => {
+        const files = filesByKey.get(s.key) ?? []
+        const imageUrls = await Promise.all(files.map((f) => saveImage(f).then((id) => `/uploads/${id}`)))
+        return { key: clean(s.key), label: clean(s.label), imageUrls }
+      })
+    )
+
+    const saved = await CustomRequest.create({
+      name,
+      phone,
+      category,
+      size,
+      color,
+      qty: Number(req.body?.qty) || 1,
+      placement: clean(req.body?.placement),
+      sides
+    })
+    res.status(201).json(saved)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function listCustomRequests(req, res, next) {
+  try {
+    const requests = await CustomRequest.find().sort({ createdAt: -1 })
+    res.json(requests)
+  } catch (error) {
+    next(error)
+  }
+}
+
+function imageIdFromUrl(url) {
+  return url.startsWith('/uploads/') ? url.slice('/uploads/'.length) : null
+}
+
+function safeFileSegment(value) {
+  return value.replace(/[^a-zA-Z0-9 _-]+/g, '-').trim() || 'design'
+}
+
+// Every uploaded design — PNG, JPG or WEBP — is re-encoded to real PNG pixel
+// data here (not just renamed) so the admin always gets back a consistent,
+// genuinely valid .png regardless of what the customer originally uploaded.
+export async function downloadCustomRequestDesigns(req, res, next) {
+  try {
+    const request = await CustomRequest.findById(req.params.id)
+    if (!request) {
+      const error = new Error('Custom request not found.')
+      error.status = 404
+      throw error
+    }
+
+    const entries = []
+    for (const side of request.sides) {
+      side.imageUrls.forEach((url, index) => {
+        const id = imageIdFromUrl(url)
+        if (id) entries.push({ id, name: `${safeFileSegment(side.label || side.key)}-${side.key}-${index + 1}.png` })
+      })
+    }
+    if (!entries.length) {
+      const error = new Error('This request has no uploaded designs.')
+      error.status = 404
+      throw error
+    }
+
+    res.set('Content-Type', 'application/zip')
+    res.set('Content-Disposition', `attachment; filename="${request._id}-designs.zip"`)
+
+    const archive = new ZipArchive({ zlib: { level: 9 } })
+    archive.on('error', next)
+    archive.pipe(res)
+
+    for (const entry of entries) {
+      const image = await getImage(entry.id)
+      if (!image) continue
+      const buffer = Buffer.isBuffer(image.bytes) ? image.bytes : Buffer.from(image.bytes.buffer ?? image.bytes.value())
+      const png = await sharp(buffer).png().toBuffer()
+      archive.append(png, { name: entry.name })
+    }
+
+    await archive.finalize()
+  } catch (error) {
+    next(error)
+  }
+}

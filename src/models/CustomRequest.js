@@ -6,7 +6,7 @@ const designSideSchema = new mongoose.Schema({
   imageUrls: { type: [String], default: [] }
 }, { _id: false })
 
-const customDesignRequestSchema = new mongoose.Schema({
+const customRequestSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   phone: { type: String, required: true, trim: true },
   category: { type: String, default: '' },
@@ -17,4 +17,4 @@ const customDesignRequestSchema = new mongoose.Schema({
   sides: { type: [designSideSchema], default: [] }
 }, { timestamps: true })
 
-export default mongoose.model('CustomDesignRequest', customDesignRequestSchema)
+export default mongoose.model('CustomRequest', customRequestSchema)

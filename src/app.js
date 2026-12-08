@@ -17,7 +17,8 @@ import contactRoutes from './routes/contactRoutes.js'
 import wishlistRoutes from './routes/wishlistRoutes.js'
 import recentlyViewedRoutes from './routes/recentlyViewedRoutes.js'
 import customerRoutes from './routes/customerRoutes.js'
-import customDesignRoutes from './routes/customDesignRoutes.js'
+import customRequestRoutes from './routes/customRequestRoutes.js'
+import customizationRoutes from './routes/customizationRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
 import { serveImage } from './controllers/uploadController.js'
@@ -62,7 +63,7 @@ app.use('/api/contact', contactRoutes(guards))
 app.use('/api/wishlist', wishlistRoutes)
 app.use('/api/recently-viewed', recentlyViewedRoutes)
 app.use('/api/customers', customerRoutes)
-app.use('/api/custom-designs', customDesignRoutes(guards))
+app.use('/api/custom-requests', customRequestRoutes(guards))
 
 app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
@@ -85,6 +86,7 @@ app.use('/api/categories', contentAccess, categoryRoutes)
 app.use('/api/collections', contentAccess, collectionRoutes)
 app.use('/api/pages', contentAccess, pageRoutes)
 app.use('/api/faq', contentAccess, faqRoutes)
+app.use('/api/custom-options', contentAccess, customizationRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)
