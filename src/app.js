@@ -10,6 +10,14 @@ import uploadRoutes from './routes/uploadRoutes.js'
 import adminAuthRoutes from './routes/adminAuthRoutes.js'
 import adminUserRoutes from './routes/adminUserRoutes.js'
 import workspaceRoutes from './routes/workspaceRoutes.js'
+import orderRoutes from './routes/orderRoutes.js'
+import pageRoutes from './routes/pageRoutes.js'
+import faqRoutes from './routes/faqRoutes.js'
+import contactRoutes from './routes/contactRoutes.js'
+import wishlistRoutes from './routes/wishlistRoutes.js'
+import recentlyViewedRoutes from './routes/recentlyViewedRoutes.js'
+import customerRoutes from './routes/customerRoutes.js'
+import customDesignRoutes from './routes/customDesignRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
 import { serveImage } from './controllers/uploadController.js'
@@ -36,6 +44,26 @@ app.use(express.json())
 // disk — this reads the binary straight out of the database for each request.
 app.get('/uploads/:id', serveImage)
 
+// Public customer-checkout API: mounted before the blanket write-origin
+// guard below (same reason /api/admin/workspace is mounted early) so the
+// storefront — a different origin from the admin portal — can actually
+// place orders here without an admin session.
+app.use('/api/orders', orderRoutes)
+
+// Public Contact Us submission — same early-mount reasoning as /api/orders;
+// the router itself gates its own GET (admin inbox) with guards.requireSession.
+app.use('/api/contact', contactRoutes(guards))
+
+// Public customer data (wishlist, recently viewed, profile/addresses, custom
+// design uploads) — same early-mount reasoning: these are all written by the
+// storefront, trusting whatever phone the client's own fake-OTP login has,
+// same trust level /api/orders already uses. No real customer auth exists
+// yet (see prior discussion on that gap).
+app.use('/api/wishlist', wishlistRoutes)
+app.use('/api/recently-viewed', recentlyViewedRoutes)
+app.use('/api/customers', customerRoutes)
+app.use('/api/custom-designs', customDesignRoutes(guards))
+
 app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 app.use('/api/admin/auth', adminAuthRoutes(config, guards))
@@ -55,6 +83,8 @@ app.use('/api/menu', contentAccess, menuRoutes)
 app.use('/api/products', contentAccess, productRoutes)
 app.use('/api/categories', contentAccess, categoryRoutes)
 app.use('/api/collections', contentAccess, collectionRoutes)
+app.use('/api/pages', contentAccess, pageRoutes)
+app.use('/api/faq', contentAccess, faqRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)

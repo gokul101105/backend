@@ -1,0 +1,102 @@
+import { authError } from '../../services/adminAuth.js'
+import { changeStock } from './catalog.js'
+import { cancelOrder } from './workflows.js'
+import { readData, writeData } from './database.js'
+import { checkFields, clean, SIZES } from '../utils/validate.js'
+import { variantPrice, variantSnapshot } from '../utils/variants.js'
+
+const FREE_SHIPPING_THRESHOLD = 999
+const STANDARD_SHIPPING = 79
+const phonePattern = /^[+\d][\d\s()-]{6,19}$/
+
+// Mirrors the storefront's own stock/price model: the PDP and cart never let
+// a shopper pick a colour, and already shows size availability from only the
+// product's first variant (productService.js's toStorefrontProduct maps
+// stock: variants[0].stock) — so resolving variants[0] here matches what the
+// shopper already saw, rather than introducing a second, stricter model.
+function primaryVariant(product) {
+  return product.variants[0]
+}
+
+export function createCustomerOrder(input) {
+  if (!input || typeof input !== 'object') throw authError(400, 'This order is invalid. Please try again.')
+  const fields = {}
+  const customer = clean(input.customer)
+  const phone = clean(input.phone)
+  const address = clean(input.address)
+  const city = clean(input.city)
+  if (!customer || customer.length > 160) fields.customer = 'Enter a name up to 160 characters.'
+  if (!phonePattern.test(phone)) fields.phone = 'Enter a valid phone number.'
+  if (!address || address.length > 500) fields.address = 'Enter a delivery address up to 500 characters.'
+  if (!city || city.length > 100) fields.city = 'Enter a city up to 100 characters.'
+  if (!Array.isArray(input.items) || !input.items.length || input.items.length > 50) {
+    fields.items = 'Your bag must have between 1 and 50 items.'
+    checkFields(fields)
+  }
+
+  return writeData(data => {
+    const requestedStock = new Map()
+    const items = input.items.map((item, index) => {
+      const field = 'items.' + index + '.'
+      if (!item || typeof item !== 'object') {
+        fields[field + 'productId'] = 'Choose a product.'
+        return null
+      }
+      const product = data.products.find(row => row.id === item.productId)
+      const qty = Number(item.qty)
+      const size = item.size
+      if (!product || product.status !== 'published') fields[field + 'productId'] = 'This product is no longer available.'
+      if (!SIZES.includes(size)) fields[field + 'size'] = 'Choose a valid size.'
+      if (!Number.isSafeInteger(qty) || qty < 1 || qty > 20) fields[field + 'qty'] = 'Enter a quantity from 1 to 20.'
+      if (Object.keys(fields).some(key => key.startsWith(field))) return null
+      const variant = primaryVariant(product)
+      const stockKey = product.id + ':' + size
+      const running = (requestedStock.get(stockKey)?.qty ?? 0) + qty
+      requestedStock.set(stockKey, { product, variant, size, qty: running })
+      if (running > variant.stock[size]) fields[field + 'qty'] = 'Only ' + variant.stock[size] + ' left in stock for this size.'
+      const price = variantPrice(product, variant)
+      return { productId: product.id, productName: product.name, category: product.category, ...variantSnapshot(variant), size, qty, price, kind: 'regular' }
+    })
+    checkFields(fields)
+
+    const subtotal = items.reduce((total, item) => total + item.price * item.qty, 0)
+    const discount = Math.min(Math.max(0, Number(input.discount) || 0), subtotal)
+    const shipping = subtotal - discount >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING
+    const total = subtotal - discount + shipping
+
+    const at = new Date().toISOString()
+    for (const { product, variant, size, qty } of requestedStock.values()) {
+      changeStock(data, product.id, variant.id, size, -qty, 'Order placed online', at)
+    }
+
+    const following = data.orders.reduce((highest, order) => Math.max(highest, Number(/^WEB-(\d+)$/.exec(order.orderId)?.[1] ?? 0)), 0) + 1
+    const orderId = 'WEB-' + String(following).padStart(6, '0')
+    const order = {
+      orderId, requestKey: '', requestHash: '', source: 'website', sourceDetail: '', customer, phone,
+      fulfilment: 'delivery', address, city, orderNote: '', paymentStatus: 'paid', paymentMethod: 'online',
+      placedAt: at, status: 'PLACED', items, subtotal, discount, shipping, total,
+      courier: '', tracking: '', cancelReason: '', timeline: [{ status: 'PLACED', detail: 'Placed via website checkout', at }]
+    }
+    data.orders.push(order)
+    return order
+  })
+}
+
+export function listCustomerOrders(phone) {
+  const cleanPhone = clean(phone)
+  return readData(data => data.orders
+    .filter(order => order.phone === cleanPhone)
+    .sort((a, b) => new Date(b.placedAt) - new Date(a.placedAt)))
+}
+
+export async function getCustomerOrder(orderId, phone) {
+  const cleanPhone = clean(phone)
+  const order = await readData(data => data.orders.find(o => o.orderId === orderId) ?? null)
+  return order && order.phone === cleanPhone ? order : null
+}
+
+export async function cancelCustomerOrder(orderId, phone) {
+  const order = await getCustomerOrder(orderId, phone)
+  if (!order) throw authError(404, 'Order not found.')
+  return cancelOrder(orderId, 'Cancelled by customer')
+}

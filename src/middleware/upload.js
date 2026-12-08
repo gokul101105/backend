@@ -7,7 +7,7 @@ const imageExtensions = new Map([['image/jpeg', '.jpg'], ['image/png', '.png'], 
 // be saved into MongoDB.
 export const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 20 },
   fileFilter: (req, file, cb) => {
     if (!imageExtensions.has(file.mimetype)) return cb(new Error('Only JPG, PNG, or WEBP images are allowed.'))
     cb(null, true)
