@@ -28,6 +28,35 @@ export const updateOrderStatus = (id, status, input = {}) => writeData(data => {
   return order
 })
 
+// Reuses the exact same status/timeline fields a courier delivery does — no
+// separate "self-delivered" status exists, so every other status-based check
+// (Returns eligibility, order listing, printing) keeps working unchanged.
+export const recordSelfDelivery = (id, event) => writeData(data => {
+  const order = findRecord(data.orders, 'orderId', id)
+  if (order.fulfilment === 'pickup') throw new Error('Pickup orders do not use self-delivery.')
+  const at = new Date().toISOString()
+  if (event === 'out') {
+    if (nextOrderStatus(order.status, order.fulfilment) !== 'SHIPPED') throw new Error('This order cannot be marked out for delivery.')
+    Object.assign(order, { status: 'SHIPPED', deliveryMode: 'self', courier: 'Self-delivery', tracking: '' })
+    order.timeline.push(timelineEntry('SHIPPED', 'Out for delivery (self-delivery)', at))
+  } else if (event === 'delivered') {
+    if (order.status !== 'SHIPPED' || order.deliveryMode !== 'self') throw new Error('This order cannot be marked delivered.')
+    order.status = 'DELIVERED'
+    order.timeline.push(timelineEntry('DELIVERED', 'Delivered in person', at))
+  } else {
+    throw new Error('Invalid self-delivery event.')
+  }
+  return order
+})
+
+export const addOrderNote = (id, text, author) => writeData(data => {
+  const order = findRecord(data.orders, 'orderId', id)
+  const note = clean(text)
+  checkFields(note ? {} : { text: 'Enter a note.' })
+  order.notes = [...(order.notes ?? []), { text: note, at: new Date().toISOString(), author }]
+  return order
+})
+
 export const cancelOrder = (id, reason) => writeData(data => {
   const order = findRecord(data.orders, 'orderId', id)
   if (!canCancel(order.status)) throw new Error('Only placed or packed orders can be cancelled.')

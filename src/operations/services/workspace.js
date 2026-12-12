@@ -1,5 +1,5 @@
 import { authError } from '../../services/adminAuth.js'
-import { isLow, SIZES, checkFields, clean, whole } from '../utils/validate.js'
+import { isLow, SIZES, checkFields, clean, numeric, whole } from '../utils/validate.js'
 import { localDate } from '../utils/date.js'
 import { totalStock } from '../utils/variants.js'
 import { importData, readData, writeData } from './database.js'
@@ -12,14 +12,18 @@ function prepareSettings(input) {
     ['storeName', 'email', 'phone', 'address'].map(key => [key, clean(input[key])])
   )
   const limit = Number(input.lowStockLimit)
+  const shippingFee = Number(input.shippingFee)
+  const freeShippingThreshold = Number(input.freeShippingThreshold)
   checkFields({
     ...(!storeName && { storeName: 'Enter the store name.' }),
     ...(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && { email: 'Enter a valid email address.' }),
     ...(!/^[+\d][\d\s()-]{6,19}$/.test(phone) && { phone: 'Enter a valid phone number.' }),
     ...(!address && { address: 'Enter the store address.' }),
-    ...((!whole(input.lowStockLimit) || limit < 1 || limit > 50) && { lowStockLimit: 'Enter a whole number from 1 to 50.' })
+    ...((!whole(input.lowStockLimit) || limit < 1 || limit > 50) && { lowStockLimit: 'Enter a whole number from 1 to 50.' }),
+    ...((!numeric(input.shippingFee) || shippingFee < 0) && { shippingFee: 'Enter a delivery charge of 0 or more.' }),
+    ...((!numeric(input.freeShippingThreshold) || freeShippingThreshold < 0) && { freeShippingThreshold: 'Enter an order value of 0 or more.' })
   })
-  return { storeName, email, phone, address, lowStockLimit: limit }
+  return { storeName, email, phone, address, lowStockLimit: limit, shippingFee, freeShippingThreshold }
 }
 
 export const settings = {
@@ -42,6 +46,7 @@ export const dashboard = day => readData(data => {
       pendingOrders: data.orders.filter(order => order.status === 'PLACED').length,
       toFulfil: data.orders.filter(order => canCancel(order.status)).length,
       cancelledOrders: data.orders.filter(order => order.status === 'CANCELLED').length,
+      customRequestOrders: data.orders.filter(order => order.source === 'customRequest').length,
       outOfStockProducts: data.products.filter(product => product.status === 'published' && totalStock(product) === 0).length,
       openReturns: data.returns.filter(record => isOpenReturn(record.status)).length,
       refundsToRecord: data.returns.filter(record => record.status === 'RECEIVED').length

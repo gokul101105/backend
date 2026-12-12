@@ -5,8 +5,6 @@ import { readData, writeData } from './database.js'
 import { checkFields, clean, SIZES } from '../utils/validate.js'
 import { variantPrice, variantSnapshot } from '../utils/variants.js'
 
-const FREE_SHIPPING_THRESHOLD = 999
-const STANDARD_SHIPPING = 79
 const phonePattern = /^[+\d][\d\s()-]{6,19}$/
 
 // Mirrors the storefront's own stock/price model: the PDP and cart never let
@@ -61,7 +59,11 @@ export function createCustomerOrder(input) {
 
     const subtotal = items.reduce((total, item) => total + item.price * item.qty, 0)
     const discount = Math.min(Math.max(0, Number(input.discount) || 0), subtotal)
-    const shipping = subtotal - discount >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING
+    // Falls back to the values this used to hardcode, in case a workspace
+    // was imported before the admin ever saved the new Delivery charge fields.
+    const freeShippingThreshold = data.settings.freeShippingThreshold ?? 999
+    const shippingFee = data.settings.shippingFee ?? 79
+    const shipping = subtotal - discount >= freeShippingThreshold ? 0 : shippingFee
     const total = subtotal - discount + shipping
 
     const at = new Date().toISOString()

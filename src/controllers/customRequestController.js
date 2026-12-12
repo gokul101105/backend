@@ -4,6 +4,8 @@ import CustomRequest from '../models/CustomRequest.js'
 import CustomizationOption from '../models/CustomizationOption.js'
 import { getImage, saveImage } from '../services/imageStore.js'
 import { checkFields, clean } from '../operations/utils/validate.js'
+import { readData } from '../operations/services/database.js'
+import { createCustomRequestOrder } from '../operations/services/customRequestOrders.js'
 
 const MAX_SIDES = 6
 const MAX_FILES_PER_SIDE = 5
@@ -18,6 +20,8 @@ export async function createCustomRequest(req, res, next) {
   try {
     const name = clean(req.body?.name)
     const phone = clean(req.body?.phone)
+    const address = clean(req.body?.address)
+    const city = clean(req.body?.city)
 
     let sidesMeta
     try {
@@ -49,13 +53,20 @@ export async function createCustomRequest(req, res, next) {
     // admin-configured (see CustomizationOption / the admin's "Custom" content
     // tab) — re-check the submission against it server-side so a stale page
     // or a direct API call can't request a combination the admin never
-    // enabled.
+    // enabled. The order price itself comes from the catalogue category's
+    // own Default price (Catalogue → Categories), the same field used to
+    // price new products in that category.
     const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
+    const categoryRecord = category ? await readData(data => data.categories.find((row) => row.slug === category)) : null
+    const price = categoryRecord?.defaultPrice
     checkFields({
       ...(name ? {} : { name: 'Enter your name.' }),
       ...(phone ? {} : { phone: 'Enter a phone number.' }),
+      ...(!address || address.length > 500 ? { address: 'Enter a delivery address up to 500 characters.' } : {}),
+      ...(!city || city.length > 100 ? { city: 'Enter a city up to 100 characters.' } : {}),
       ...(totalFiles ? {} : { design: 'Upload at least one design to continue.' }),
       ...(option ? {} : { category: 'This garment is not available for customization right now.' }),
+      ...(option && !price ? { category: 'This garment needs a default price set before it can be ordered.' } : {}),
       ...(option && !option.colors.includes(color) ? { color: 'Choose an available colour.' } : {}),
       ...(option && !option.sizes.includes(size) ? { size: 'Choose an available size.' } : {})
     })
@@ -67,16 +78,26 @@ export async function createCustomRequest(req, res, next) {
         return { key: clean(s.key), label: clean(s.label), imageUrls }
       })
     )
+    const qty = Number(req.body?.qty) || 1
+    const placement = clean(req.body?.placement)
+
+    // The category already carries a validated price, so this becomes a
+    // real order immediately — it shows up in Orders like any other order,
+    // with no separate admin step.
+    const order = await createCustomRequestOrder({ name, phone, address, city, category, color, size, qty, placement, sides }, price)
 
     const saved = await CustomRequest.create({
       name,
       phone,
+      address,
+      city,
       category,
       size,
       color,
-      qty: Number(req.body?.qty) || 1,
-      placement: clean(req.body?.placement),
-      sides
+      qty,
+      placement,
+      sides,
+      orderId: order.orderId
     })
     res.status(201).json(saved)
   } catch (error) {

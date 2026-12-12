@@ -9,12 +9,15 @@ const designSideSchema = new mongoose.Schema({
 const customRequestSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   phone: { type: String, required: true, trim: true },
+  address: { type: String, default: '' },
+  city: { type: String, default: '' },
   category: { type: String, default: '' },
   size: { type: String, default: '' },
   color: { type: String, default: '' },
   qty: { type: Number, default: 1 },
   placement: { type: String, default: '' },
-  sides: { type: [designSideSchema], default: [] }
+  sides: { type: [designSideSchema], default: [] },
+  orderId: { type: String, default: '' }
 }, { timestamps: true })
 
 export default mongoose.model('CustomRequest', customRequestSchema)

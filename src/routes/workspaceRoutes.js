@@ -5,7 +5,7 @@ import { authError } from '../services/adminAuth.js'
 import { adjustStock, adjustVariantStock, categories, collections, inventoryLog, products, reorder, sections } from '../operations/services/catalog.js'
 import { designs } from '../operations/services/designs.js'
 import { returns } from '../operations/services/returns.js'
-import { cancelOrder, orders, updateOrderStatus } from '../operations/services/workflows.js'
+import { addOrderNote, cancelOrder, orders, recordSelfDelivery, updateOrderStatus } from '../operations/services/workflows.js'
 import { exportStorefrontCatalogue, saveCatalogueMedia } from '../operations/services/storefrontCatalogue.js'
 import { catalogueMedia, dashboard, importWorkspace, settings, snapshot } from '../operations/services/workspace.js'
 import { workspaceReady } from '../operations/services/database.js'
@@ -27,7 +27,7 @@ expose('returns', returns, ['list', 'get', 'options', 'eligibleOrders', 'create'
 expose('settings', settings, ['get', 'update'])
 for (const [name, handler] of Object.entries({
   adjustStock, adjustVariantStock, reorder, cancelOrder, updateOrderStatus, catalogueMedia, dashboard,
-  exportStorefrontCatalogue, saveCatalogueMedia, snapshot, recordOrderPayment
+  exportStorefrontCatalogue, saveCatalogueMedia, snapshot, recordOrderPayment, recordSelfDelivery
 })) commands.set(name, handler)
 
 export default function workspaceRoutes({ requireSession, requireReady, requireOwner, verifyWriteOrigin }) {
@@ -42,10 +42,10 @@ export default function workspaceRoutes({ requireSession, requireReady, requireO
     const { command, args = [] } = req.body ?? {}
     if (!Array.isArray(args)) throw authError(400, 'Invalid workspace request.')
     const action = commands.get(command)
-    if (!action && command !== 'orders.create') throw authError(404, 'Workspace operation not found.')
+    if (!action && command !== 'orders.create' && command !== 'addOrderNote') throw authError(404, 'Workspace operation not found.')
     try {
-      const result = command === 'orders.create'
-        ? await createManualOrder(args[0], String(req.adminSession.user._id))
+      const result = command === 'orders.create' ? await createManualOrder(args[0], String(req.adminSession.user._id))
+        : command === 'addOrderNote' ? await addOrderNote(args[0], args[1], req.adminSession.user.name)
         : await action(...args)
       res.json(result ?? null)
     } catch (error) {
