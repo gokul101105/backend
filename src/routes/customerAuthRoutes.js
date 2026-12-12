@@ -38,7 +38,7 @@ export default function customerAuthRoutes(config, guards) {
   router.post('/otp/send', guards.rateLimitOtp, asyncRoute(async (req, res) => {
     const phone = requirePhone(req.body?.phone)
     const result = await createOtpChallenge({ phone, purpose: 'login', config })
-    res.json({ sent: true, cooldownMs: result.cooldownMs, expiresAt: result.expiresAt })
+    res.json({ sent: true, cooldownMs: result.cooldownMs, expiresAt: result.expiresAt, devCode: result.devCode })
   }))
 
   router.post('/otp/verify', asyncRoute(async (req, res) => {
@@ -80,67 +80,29 @@ export default function customerAuthRoutes(config, guards) {
   }))
 
   // --- Google sign-in --------------------------------------------------------
+  // First-time Google sign-in logs the customer in immediately — no mobile
+  // OTP step. This means a brand-new Google customer has no phone at all
+  // until they add one (OTP-verified, same as changing a number) from
+  // Account Settings; see the /mobile/change/* routes below, and
+  // Checkout.jsx's inline per-order phone prompt for customers without one.
+  // Linking Google to an *existing* mobile-OTP account is still available,
+  // but only the explicit, already-authenticated route below (/google/link)
+  // — never silently by matching email, which this skips entirely.
 
   router.post('/google', asyncRoute(async (req, res) => {
     const token = await verifyGoogleIdToken(req.body?.idToken, config.googleClientId)
     const identity = await findIdentity('google', token.sub)
-    if (identity) {
-      const customer = await Customer.findById(identity.customerId)
-      if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
-      await sendSessionCookie(res, customer)
-      return res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
-    }
-    const linkTicket = signTicket({ googleSub: token.sub, googleEmail: token.email, googleName: token.name })
-    res.json({ status: 'needs-mobile-otp', linkTicket, suggestedName: token.name, suggestedEmail: token.email })
-  }))
-
-  router.post('/google/complete-with-otp', guards.rateLimitOtp, asyncRoute(async (req, res) => {
-    const linkPayload = verifyTicket(req.body?.linkTicket)
-    if (!linkPayload?.googleSub) throw authError(401, 'Please sign in with Google again.', 'LINK_TICKET_EXPIRED')
-    const phone = requirePhone(req.body?.phone)
-    const result = await createOtpChallenge({
-      phone, purpose: 'link', config,
-      linkContext: { pendingGoogleSub: linkPayload.googleSub, pendingGoogleEmail: linkPayload.googleEmail ?? '' }
-    })
-    res.json({ sent: true, cooldownMs: result.cooldownMs, expiresAt: result.expiresAt })
-  }))
-
-  router.post('/google/verify-link-otp', asyncRoute(async (req, res) => {
-    const linkPayload = verifyTicket(req.body?.linkTicket)
-    if (!linkPayload?.googleSub) throw authError(401, 'Please sign in with Google again.', 'LINK_TICKET_EXPIRED')
-    const phone = requirePhone(req.body?.phone)
-    const challenge = await consumeOtpChallenge({ phone, purpose: 'link', code: req.body?.code })
-    if (challenge.linkContext?.pendingGoogleSub !== linkPayload.googleSub) {
-      throw authError(401, 'Please restart Google sign-in.', 'LINK_TICKET_MISMATCH')
-    }
-    const googleSub = linkPayload.googleSub
-    const googleEmail = linkPayload.googleEmail ?? ''
-
-    const phoneIdentity = await findIdentity('mobile', phone)
-    const otherGoogleOwner = await findIdentity('google', googleSub)
-    if (otherGoogleOwner && (!phoneIdentity || String(otherGoogleOwner.customerId) !== String(phoneIdentity.customerId))) {
-      throw authError(409, 'This Google account is already linked to another Dripp account.', 'GOOGLE_ALREADY_LINKED_ELSEWHERE')
-    }
-
     let customer
-    if (phoneIdentity) {
-      const anotherGoogleOnThisAccount = await CustomerAuthIdentity.findOne({
-        customerId: phoneIdentity.customerId, provider: 'google'
-      })
-      if (anotherGoogleOnThisAccount && anotherGoogleOnThisAccount.subject !== googleSub) {
-        throw authError(409, 'This phone number is already linked to a different Google account.', 'PHONE_LINKED_TO_ANOTHER_GOOGLE_ACCOUNT')
-      }
-      customer = await Customer.findById(phoneIdentity.customerId)
+    if (identity) {
+      customer = await Customer.findById(identity.customerId)
+      if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
     } else {
-      const name = clean(req.body?.name) || linkPayload.googleName || ''
-      checkFields(name ? {} : { name: 'Enter your name.' })
-      customer = await Customer.create({ phone, name, email: googleEmail, phoneVerifiedAt: new Date() })
-      await createIdentity('mobile', phone, customer._id)
+      const name = clean(token.name) || (token.email ? token.email.split('@')[0] : 'Dripp Customer')
+      customer = await Customer.create({ name, email: token.email })
+      await createIdentity('google', token.sub, customer._id, token.email)
     }
-
-    await createIdentity('google', googleSub, customer._id, googleEmail)
     await sendSessionCookie(res, customer)
-    res.status(201).json({ customer: await customerViewWithMethods(customer) })
+    res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
   }))
 
   // --- Session lifecycle -------------------------------------------------
@@ -166,7 +128,7 @@ export default function customerAuthRoutes(config, guards) {
     const newPhone = requirePhone(req.body?.newPhone)
     if (await findIdentity('mobile', newPhone)) throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
     const result = await createOtpChallenge({ phone: newPhone, purpose: 'change-number', config })
-    res.json({ sent: true, cooldownMs: result.cooldownMs, expiresAt: result.expiresAt })
+    res.json({ sent: true, cooldownMs: result.cooldownMs, expiresAt: result.expiresAt, devCode: result.devCode })
   }))
 
   router.post('/mobile/change/verify', guards.requireCustomerSession, asyncRoute(async (req, res) => {
@@ -174,8 +136,11 @@ export default function customerAuthRoutes(config, guards) {
     await consumeOtpChallenge({ phone: newPhone, purpose: 'change-number', code: req.body?.code })
     if (await findIdentity('mobile', newPhone)) throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
 
+    // upsert: a Google-only customer adding their first phone number has no
+    // existing 'mobile' identity to update yet — this both changes an
+    // existing number and adds a first one with the same call.
     await CustomerAuthIdentity.updateOne(
-      { provider: 'mobile', customerId: req.customer._id }, { subject: newPhone }
+      { provider: 'mobile', customerId: req.customer._id }, { subject: newPhone }, { upsert: true }
     )
     const customer = await Customer.findByIdAndUpdate(
       req.customer._id, { phone: newPhone, phoneVerifiedAt: new Date() }, { new: true }

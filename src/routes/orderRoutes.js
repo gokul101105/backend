@@ -2,13 +2,16 @@ import { Router } from 'express'
 import { asyncRoute } from '../middleware/adminAuth.js'
 import { authError } from '../services/adminAuth.js'
 import { cancelCustomerOrder, createCustomerOrder, getCustomerOrder, listCustomerOrders } from '../operations/services/customerOrders.js'
+import {
+  cancelOrderForTracking, getOrderForTracking, requestTrackingOtp, verifyTrackingOtp
+} from '../operations/services/orderTracking.js'
 
 // When a customer session cookie is present, their verified phone always
 // wins over whatever phone a request body/query claims — so a logged-in
 // shopper can never place or view an order under someone else's number.
 // Guest checkout (no session) keeps trusting the supplied phone, unchanged.
 
-export default function orderRoutes(customerGuards) {
+export default function orderRoutes(customerGuards, trackingConfig) {
   const router = Router()
   router.use(customerGuards.optionalCustomerSession)
 
@@ -29,6 +32,31 @@ export default function orderRoutes(customerGuards) {
 
   router.post('/:id/cancel', asyncRoute(async (req, res) => {
     res.json(await cancelCustomerOrder(req.params.id, req.customer?.phone ?? req.body?.phone))
+  }))
+
+  // --- Dedicated Track Order page: guest (OTP-verified) or registered
+  // (session-verified) access to one order, never trusting a client-supplied
+  // phone alone. See operations/services/orderTracking.js for the sanitized,
+  // internal-logistics-free response shape and the generic/enumeration-safe
+  // OTP flow.
+  router.post('/track/request-otp', customerGuards.rateLimitOtp, asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(await requestTrackingOtp({ orderId: req.body?.orderId, phone: req.body?.phone, ip: req.ip, config: trackingConfig }))
+  }))
+
+  router.post('/track/verify-otp', asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(await verifyTrackingOtp({ orderId: req.body?.orderId, phone: req.body?.phone, code: req.body?.code }))
+  }))
+
+  router.get('/track/:orderId', asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(await getOrderForTracking(req, req.params.orderId))
+  }))
+
+  router.post('/track/:orderId/cancel', asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(await cancelOrderForTracking(req, req.params.orderId))
   }))
 
   return router

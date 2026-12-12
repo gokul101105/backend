@@ -11,7 +11,11 @@ const addressSchema = new mongoose.Schema({
 }, { _id: false })
 
 const customerSchema = new mongoose.Schema({
-  phone: { type: String, required: true, unique: true, trim: true },
+  // Optional: a Google-only customer has no phone until they add one from
+  // Account Settings (OTP-verified, same as changing a number). `sparse`
+  // keeps the unique constraint without colliding on the many customers
+  // that have no phone at all yet.
+  phone: { type: String, unique: true, sparse: true, trim: true },
   name: { type: String, default: '' },
   email: { type: String, default: '' },
   addresses: { type: [addressSchema], default: [] },

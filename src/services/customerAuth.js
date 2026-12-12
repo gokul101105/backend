@@ -69,7 +69,11 @@ export async function createOtpChallenge({ phone, purpose, linkContext, config }
 
   await resolveSmsProvider(config).send(phone, code)
 
-  return { cooldownMs: config.otpResendCooldownMs, expiresAt }
+  // The dev console provider only logs the code to the server's own
+  // terminal, which is useless when the backend runs somewhere the tester
+  // can't see (or just isn't watching) — surface it back to the response
+  // too, but only under the same local-dev gate, never in production.
+  return { cooldownMs: config.otpResendCooldownMs, expiresAt, devCode: config.devOtpBypassEnabled ? code : undefined }
 }
 
 export async function consumeOtpChallenge({ phone, purpose, code }) {
@@ -189,7 +193,14 @@ export function verifyTicket(ticket) {
   }
 }
 
-export const initCustomerAuth = () => Promise.all([
-  Customer.createIndexes(), CustomerAuthIdentity.createIndexes(), CustomerOtpChallenge.createIndexes(),
-  CustomerSession.createIndexes(), CustomerOtpAttempt.createIndexes()
-])
+export const initCustomerAuth = async () => {
+  // `phone` used to be a plain required+unique index; now that Google-only
+  // customers can have no phone it needs to be sparse instead. Mongo won't
+  // upgrade an existing index's options in place, so drop the old one (a
+  // no-op once this has run once) before createIndexes() rebuilds it sparse.
+  await Customer.collection.dropIndex('phone_1').catch(() => {})
+  return Promise.all([
+    Customer.createIndexes(), CustomerAuthIdentity.createIndexes(), CustomerOtpChallenge.createIndexes(),
+    CustomerSession.createIndexes(), CustomerOtpAttempt.createIndexes()
+  ])
+}

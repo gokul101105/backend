@@ -5,7 +5,7 @@ import { authError } from '../services/adminAuth.js'
 import { adjustStock, adjustVariantStock, categories, collections, inventoryLog, products, reorder, sections } from '../operations/services/catalog.js'
 import { designs } from '../operations/services/designs.js'
 import { returns } from '../operations/services/returns.js'
-import { addOrderNote, cancelOrder, orders, recordSelfDelivery, updateOrderStatus } from '../operations/services/workflows.js'
+import { addOrderNote, cancelOrder, orders, recordSelfDelivery, setEstimatedDelivery, updateOrderStatus } from '../operations/services/workflows.js'
 import { exportStorefrontCatalogue, saveCatalogueMedia } from '../operations/services/storefrontCatalogue.js'
 import { catalogueMedia, dashboard, importWorkspace, settings, snapshot } from '../operations/services/workspace.js'
 import { workspaceReady } from '../operations/services/database.js'
@@ -27,7 +27,7 @@ expose('returns', returns, ['list', 'get', 'options', 'eligibleOrders', 'create'
 expose('settings', settings, ['get', 'update'])
 for (const [name, handler] of Object.entries({
   adjustStock, adjustVariantStock, reorder, cancelOrder, updateOrderStatus, catalogueMedia, dashboard,
-  exportStorefrontCatalogue, saveCatalogueMedia, snapshot, recordOrderPayment, recordSelfDelivery
+  exportStorefrontCatalogue, saveCatalogueMedia, snapshot, recordOrderPayment, recordSelfDelivery, setEstimatedDelivery
 })) commands.set(name, handler)
 
 export default function workspaceRoutes({ requireSession, requireReady, requireOwner, verifyWriteOrigin }) {

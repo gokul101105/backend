@@ -66,7 +66,7 @@ app.get('/uploads/:id', serveImage)
 // place orders here without an admin session. optionalCustomerSession lets
 // a logged-in customer's verified phone override anything the body/query
 // claims, while guest checkout (no session) is unchanged.
-app.use('/api/orders', orderRoutes(custGuards))
+app.use('/api/orders', orderRoutes(custGuards, customerConfig))
 
 // Public Contact Us submission — same early-mount reasoning as /api/orders;
 // the router itself gates its own GET (admin inbox) with guards.requireSession.

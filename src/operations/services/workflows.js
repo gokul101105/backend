@@ -19,8 +19,9 @@ export const updateOrderStatus = (id, status, input = {}) => writeData(data => {
   if (status === 'SHIPPED') {
     const courier = clean(input.courier)
     const tracking = clean(input.tracking)
+    const trackingUrl = clean(input.trackingUrl)
     checkFields({ ...(!courier && { courier: 'Enter a courier.' }), ...(!tracking && { tracking: 'Enter a tracking number.' }) })
-    Object.assign(order, { courier, tracking })
+    Object.assign(order, { courier, tracking, trackingUrl })
     detail = courier + ' · ' + tracking
   }
   order.status = status
@@ -46,6 +47,15 @@ export const recordSelfDelivery = (id, event) => writeData(data => {
   } else {
     throw new Error('Invalid self-delivery event.')
   }
+  return order
+})
+
+// Optional, admin-only — never exposed to the customer-facing tracking
+// response (see operations/services/orderTracking.js). Accepts an ISO date
+// string or '' to clear it.
+export const setEstimatedDelivery = (id, date) => writeData(data => {
+  const order = findRecord(data.orders, 'orderId', id)
+  order.estimatedDeliveryAt = clean(date) || null
   return order
 })
 

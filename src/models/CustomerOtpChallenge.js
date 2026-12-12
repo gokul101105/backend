@@ -7,7 +7,7 @@ const linkContextSchema = new mongoose.Schema({
 
 const schema = new mongoose.Schema({
   phone: { type: String, required: true, index: true },
-  purpose: { type: String, enum: ['login', 'link', 'change-number'], required: true },
+  purpose: { type: String, enum: ['login', 'link', 'change-number', 'order-track'], required: true },
   codeHash: { type: String, required: true },
   salt: { type: String, required: true },
   attempts: { type: Number, default: 0 },
