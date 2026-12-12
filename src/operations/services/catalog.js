@@ -206,9 +206,15 @@ export const categories = collectionService('categories', 'slug', (...args) => g
 export const collections = collectionService('collections', 'slug', (...args) => groupingRecord('collections', ...args), (data, collection) => {
   delete data.content[catalogueMediaKeys.collections][collection.slug]
 })
+// A section's slug doubles as the literal tag string stored in a product's
+// tags[] array — many-to-many, not exclusive like a category — so deleting
+// a section is never blocked by existing usage; the tag string just becomes
+// a harmless orphaned entry on any product that already had it, same
+// tolerance the backend already has for arbitrary tag strings.
+export const sections = collectionService('sections', 'slug', (...args) => groupingRecord('sections', ...args))
 
 export const reorder = (type, ids) => writeData(data => {
-  if (!['categories', 'collections'].includes(type)) throw new Error('This list cannot be reordered here.')
+  if (!['categories', 'collections', 'sections'].includes(type)) throw new Error('This list cannot be reordered here.')
   if (new Set(ids).size !== data[type].length || ids.length !== data[type].length) throw new Error('The list changed. Reload it and try reordering again.')
   data[type] = ids.map((id, order) => ({ ...findRecord(data[type], 'slug', id), order }))
   return data[type]

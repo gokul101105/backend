@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { isDeepStrictEqual } from 'node:util'
 
 const identities = {
-  products: 'id', categories: 'slug', collections: 'slug', designs: 'id', orders: 'orderId', returns: 'id', 'inventory-log': 'id'
+  products: 'id', categories: 'slug', collections: 'slug', sections: 'slug', designs: 'id', orders: 'orderId', returns: 'id', 'inventory-log': 'id'
 }
 const controlId = 'workspace'
 const collection = () => mongoose.connection.db.collection('operational_records')

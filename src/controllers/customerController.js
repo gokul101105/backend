@@ -1,17 +1,13 @@
-import Customer from '../models/Customer.js'
 import { checkFields, clean } from '../operations/utils/validate.js'
 
-async function ensureCustomer(phone) {
-  let customer = await Customer.findOne({ phone })
-  if (!customer) customer = await Customer.create({ phone })
-  return customer
-}
+// Identity now comes from the verified session (requireCustomerSession),
+// never from the :phone URL param — the param is only kept in the route
+// shape for backward-compat with existing frontend calls, and is ignored
+// here so a logged-in customer can never read/write another phone's data.
 
 export async function getCustomer(req, res, next) {
   try {
-    const phone = clean(req.params.phone)
-    checkFields(phone ? {} : { phone: 'A phone number is required.' })
-    res.json(await ensureCustomer(phone))
+    res.json(req.customer)
   } catch (error) {
     next(error)
   }
@@ -19,15 +15,13 @@ export async function getCustomer(req, res, next) {
 
 export async function updateProfile(req, res, next) {
   try {
-    const phone = clean(req.params.phone)
-    checkFields(phone ? {} : { phone: 'A phone number is required.' })
+    const customer = req.customer
     const name = clean(req.body?.name)
     const email = clean(req.body?.email)
     const fields = {}
     if (!name || name.length > 160) fields.name = 'Enter your name.'
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.email = 'Enter a valid email address.'
     checkFields(fields)
-    const customer = await ensureCustomer(phone)
     customer.name = name
     customer.email = email
     await customer.save()
@@ -42,8 +36,7 @@ export async function updateProfile(req, res, next) {
 // has today, just moved server-side.
 export async function saveAddress(req, res, next) {
   try {
-    const phone = clean(req.params.phone)
-    checkFields(phone ? {} : { phone: 'A phone number is required.' })
+    const customer = req.customer
     const input = req.body ?? {}
     const fields = {}
     if (!clean(input.line1)) fields.line1 = 'Address is required'
@@ -52,7 +45,6 @@ export async function saveAddress(req, res, next) {
     if (!/^\d{6}$/.test(clean(input.pincode))) fields.pincode = 'Enter a valid 6-digit pincode'
     checkFields(fields)
 
-    const customer = await ensureCustomer(phone)
     const id = clean(input.id) || ('a' + Date.now())
     const address = {
       id,

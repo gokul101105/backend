@@ -26,6 +26,15 @@ export async function listMenuItems(req, res, next) {
   }
 }
 
+export async function removeMenuItemsBySection(req, res, next) {
+  try {
+    await MenuItem.deleteMany({ section: req.params.sectionId })
+    res.status(204).end()
+  } catch (error) {
+    next(error)
+  }
+}
+
 export async function saveMenuItem(req, res, next) {
   try {
     const { id, _id, ...rawInput } = req.body

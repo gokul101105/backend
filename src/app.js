@@ -19,14 +19,20 @@ import recentlyViewedRoutes from './routes/recentlyViewedRoutes.js'
 import customerRoutes from './routes/customerRoutes.js'
 import customRequestRoutes from './routes/customRequestRoutes.js'
 import customizationRoutes from './routes/customizationRoutes.js'
+import customerAuthRoutes from './routes/customerAuthRoutes.js'
+import customerAdminRoutes from './routes/customerAdminRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
+import { customerAuthConfig } from './config/customerAuth.js'
+import { customerGuards } from './middleware/customerAuth.js'
 import { serveImage } from './controllers/uploadController.js'
 import { errorHandler, notFound } from './middleware/errorHandler.js'
 
 const app = express()
 const config = adminAuthConfig()
 const guards = adminGuards(config)
+const customerConfig = customerAuthConfig()
+const custGuards = customerGuards(customerConfig)
 app.set('trust proxy', config.proxyHops)
 
 app.use((_req, res, next) => {
@@ -36,8 +42,17 @@ app.use((_req, res, next) => {
 app.use(cors((req, callback) => {
   const origin = req.get('Origin')
   const isAdmin = config.adminOrigins.has(origin)
-  const isPublic = config.publicOrigins.size === 0 || config.publicOrigins.has(origin)
-  callback(null, { origin: Boolean(origin && (isAdmin || isPublic)), credentials: isAdmin })
+  const isExplicitPublic = config.publicOrigins.has(origin)
+  const isOpenPublic = config.publicOrigins.size === 0
+  // Credentials are only ever enabled for an exact, explicitly configured
+  // origin (admin or CORS_ORIGIN) — never for the "no CORS_ORIGIN set, allow
+  // anything" fallback below, since that would let any site make
+  // credentialed requests. The storefront needs credentials too now that
+  // customer sessions are a cookie, not just the admin portal.
+  callback(null, {
+    origin: Boolean(origin && (isAdmin || isExplicitPublic || isOpenPublic)),
+    credentials: isAdmin || isExplicitPublic
+  })
 }))
 app.use('/api/admin/workspace', workspaceRoutes(guards))
 app.use(express.json())
@@ -48,27 +63,35 @@ app.get('/uploads/:id', serveImage)
 // Public customer-checkout API: mounted before the blanket write-origin
 // guard below (same reason /api/admin/workspace is mounted early) so the
 // storefront — a different origin from the admin portal — can actually
-// place orders here without an admin session.
-app.use('/api/orders', orderRoutes)
+// place orders here without an admin session. optionalCustomerSession lets
+// a logged-in customer's verified phone override anything the body/query
+// claims, while guest checkout (no session) is unchanged.
+app.use('/api/orders', orderRoutes(custGuards))
 
 // Public Contact Us submission — same early-mount reasoning as /api/orders;
 // the router itself gates its own GET (admin inbox) with guards.requireSession.
 app.use('/api/contact', contactRoutes(guards))
 
+// Customer auth: OTP send/verify, Google sign-in, session lifecycle, cart
+// merge support. Mounted early for the same reason as /api/orders — the
+// storefront origin has no admin session and must reach these without one.
+app.use('/api/auth/customer', customerAuthRoutes(customerConfig, custGuards))
+
 // Public customer data (wishlist, recently viewed, profile/addresses, custom
-// design uploads) — same early-mount reasoning: these are all written by the
-// storefront, trusting whatever phone the client's own fake-OTP login has,
-// same trust level /api/orders already uses. No real customer auth exists
-// yet (see prior discussion on that gap).
-app.use('/api/wishlist', wishlistRoutes)
-app.use('/api/recently-viewed', recentlyViewedRoutes)
-app.use('/api/customers', customerRoutes)
+// design uploads) — mounted early for the same cross-origin reason as
+// /api/orders. optionalCustomerSession now resolves identity from the
+// verified session when present; wishlist requires one (account-synced),
+// recently-viewed and legacy phone-based lookups still work for guests.
+app.use('/api/wishlist', custGuards.optionalCustomerSession, wishlistRoutes)
+app.use('/api/recently-viewed', custGuards.optionalCustomerSession, recentlyViewedRoutes)
+app.use('/api/customers', custGuards.requireCustomerSession, customerRoutes)
 app.use('/api/custom-requests', customRequestRoutes(guards))
 
 app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 app.use('/api/admin/auth', adminAuthRoutes(config, guards))
 app.use('/api/admin/users', adminUserRoutes(guards))
+app.use('/api/admin/customers', customerAdminRoutes(guards))
 
 function contentAccess(req, res, next) {
   if (['GET', 'HEAD'].includes(req.method) && req.query.active === 'true') return next()

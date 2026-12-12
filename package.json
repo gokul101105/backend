@@ -14,13 +14,15 @@
     "seed:hero-banners": "node src/utils/seedHeroBanners.js",
     "seed:topbar": "node src/utils/seedTopBar.js",
     "seed:menu": "node src/utils/seedMenu.js",
-    "seed:categories": "node src/utils/seedCategories.js"
+    "seed:categories": "node src/utils/seedCategories.js",
+    "seed:sections": "node src/utils/seedSections.js"
   },
   "dependencies": {
     "archiver": "^8.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
+    "google-auth-library": "^9.15.0",
     "mongoose": "^8.9.0",
     "multer": "^2.5.0",
     "sharp": "^0.35.6"

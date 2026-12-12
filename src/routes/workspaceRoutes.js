@@ -2,7 +2,7 @@ import { Router, json } from 'express'
 import multer from 'multer'
 import { asyncRoute } from '../middleware/adminAuth.js'
 import { authError } from '../services/adminAuth.js'
-import { adjustStock, adjustVariantStock, categories, collections, inventoryLog, products, reorder } from '../operations/services/catalog.js'
+import { adjustStock, adjustVariantStock, categories, collections, inventoryLog, products, reorder, sections } from '../operations/services/catalog.js'
 import { designs } from '../operations/services/designs.js'
 import { returns } from '../operations/services/returns.js'
 import { cancelOrder, orders, updateOrderStatus } from '../operations/services/workflows.js'
@@ -18,7 +18,7 @@ function expose(name, service, methods) {
   for (const method of methods) commands.set(name + '.' + method, service[method])
 }
 expose('products', products, ['list', 'get', 'create', 'update', 'remove', 'duplicate', 'setStatus'])
-for (const [name, service] of Object.entries({ categories, collections, designs })) {
+for (const [name, service] of Object.entries({ categories, collections, sections, designs })) {
   expose(name, service, ['list', 'get', 'create', 'update', 'remove'])
 }
 expose('inventoryLog', inventoryLog, ['list'])
