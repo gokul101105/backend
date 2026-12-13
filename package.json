@@ -15,7 +15,9 @@
     "seed:topbar": "node src/utils/seedTopBar.js",
     "seed:menu": "node src/utils/seedMenu.js",
     "seed:categories": "node src/utils/seedCategories.js",
-    "seed:sections": "node src/utils/seedSections.js"
+    "seed:sections": "node src/utils/seedSections.js",
+    "images:optimize": "node src/utils/optimizeExistingImages.js",
+    "images:optimize:dry-run": "node src/utils/optimizeExistingImages.js --dry-run"
   },
   "dependencies": {
     "archiver": "^8.0.0",

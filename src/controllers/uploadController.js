@@ -1,9 +1,11 @@
 import { getImage, saveImage } from '../services/imageStore.js'
+import { toWebDisplayImage } from '../services/imageProcessing.js'
 
 export async function uploadImage(req, res, next) {
   try {
     if (!req.file) return res.status(400).json({ message: 'Choose an image file to upload.' })
-    const id = await saveImage(req.file)
+    const { buffer, mimetype } = await toWebDisplayImage(req.file.buffer)
+    const id = await saveImage({ ...req.file, buffer, mimetype })
     res.status(201).json({ url: `/uploads/${id}` })
   } catch (error) { next(error) }
 }
