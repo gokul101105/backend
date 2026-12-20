@@ -108,6 +108,30 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
     assert.equal((await request('/uploads', { method: 'POST', cookie: ownerCookie })).status, 400)
   })
 
+  await t.test('hero banner mobile photos can be added, replaced and cleared', async () => {
+    const mobilePhoto = '/uploads/mobile-hero'
+    const created = await request('/hero-banners', {
+      method: 'POST', cookie: ownerCookie, body: { link: '/shop', imageUrl: '/uploads/main-hero' }
+    })
+    assert.equal(created.status, 201)
+    assert.equal(created.json.imageUrlMobile, '')
+    const id = created.json._id
+    const bannerPath = '/hero-banners/' + id
+
+    for (const [input, expected] of [['  ' + mobilePhoto + '  ', mobilePhoto], ['/uploads/replacement', '/uploads/replacement'], ['', '']]) {
+      const saved = await request(bannerPath, {
+        method: 'PUT', cookie: ownerCookie, body: { imageUrlMobile: input }
+      })
+      assert.equal(saved.status, 200)
+      assert.equal(saved.json.imageUrlMobile, expected)
+      const publicRead = await request('/hero-banners?active=true', { requestOrigin: storefront })
+      const banner = publicRead.json.find(item => item._id === id)
+      assert.equal(banner.imageUrlMobile, expected)
+      assert.equal(banner.imageUrl, '/uploads/main-hero')
+      assert.equal(banner.link, '/shop')
+    }
+  })
+
   async function createStaff(name, email) {
     const result = await request('/admin/users', { method: 'POST', cookie: ownerCookie, body: { name, email, role: 'owner' } })
     assert.equal(result.status, 201)

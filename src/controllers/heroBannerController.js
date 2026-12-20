@@ -1,6 +1,6 @@
 import HeroBanner from '../models/HeroBanner.js'
 
-const STRING_FIELDS = ['link', 'imageUrl', 'buttonLabel', 'buttonPosition', 'buttonColor']
+const STRING_FIELDS = ['link', 'imageUrl', 'imageUrlMobile', 'buttonLabel', 'buttonPosition', 'buttonColor']
 
 function trimStrings(input) {
   const trimmed = { ...input }
