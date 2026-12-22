@@ -1,10 +1,11 @@
-import { collectionService, findRecord, writeData } from './database.js'
+import { collectionService, findRecord, readData, writeData } from './database.js'
 import { ADJUSTMENT_REASONS } from './seed.js'
 import { checkFields, clean, imageUrlAllowed, makeId, numeric, SIZES, whole } from '../utils/validate.js'
 import { slugify, uniqueValue } from '../utils/slug.js'
 import { nextProductSku, suggestVariantSku } from '../utils/sku.js'
 import { productSkus, variantSnapshot } from '../utils/variants.js'
 import { catalogueMediaKeys } from '../utils/catalogueImages.js'
+import { deleteImage } from '../../services/imageStore.js'
 
 function prepareImages(input, fields, key) {
   const images = (input ?? []).map(image => ({
@@ -206,6 +207,18 @@ export const categories = collectionService('categories', 'slug', (...args) => g
 export const collections = collectionService('collections', 'slug', (...args) => groupingRecord('collections', ...args), (data, collection) => {
   delete data.content[catalogueMediaKeys.collections][collection.slug]
 })
+
+// Clean up the collection's uploaded image bytes (a separate Mongo
+// collection, outside the operational_records transaction above) once the
+// collection record itself is gone — best effort, same tolerance as other
+// secondary cleanups in this file.
+const removeCollection = collections.remove
+collections.remove = async slug => {
+  const media = await readData(data => data.content[catalogueMediaKeys.collections][slug])
+  const removed = await removeCollection(slug)
+  if (media?.imageId) await deleteImage(media.imageId).catch(() => {})
+  return removed
+}
 // A section's slug doubles as the literal tag string stored in a product's
 // tags[] array — many-to-many, not exclusive like a category — so deleting
 // a section is never blocked by existing usage; the tag string just becomes

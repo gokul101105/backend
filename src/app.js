@@ -6,6 +6,7 @@ import menuRoutes from './routes/menuRoutes.js'
 import categoryRoutes from './routes/categoryRoutes.js'
 import productRoutes from './routes/productRoutes.js'
 import collectionRoutes from './routes/collectionRoutes.js'
+import collectionImageRoutes from './routes/collectionImageRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
 import adminAuthRoutes from './routes/adminAuthRoutes.js'
 import adminUserRoutes from './routes/adminUserRoutes.js'
@@ -26,6 +27,7 @@ import { adminGuards } from './middleware/adminAuth.js'
 import { customerAuthConfig } from './config/customerAuth.js'
 import { customerGuards } from './middleware/customerAuth.js'
 import { serveImage } from './controllers/uploadController.js'
+import { getCollectionImage } from './controllers/collectionImageController.js'
 import { errorHandler, notFound } from './middleware/errorHandler.js'
 
 const app = express()
@@ -59,6 +61,10 @@ app.use(express.json())
 // Uploaded images are stored in MongoDB (see services/imageStore.js), not on
 // disk — this reads the binary straight out of the database for each request.
 app.get('/uploads/:id', serveImage)
+// Public collection banner image, same reasoning as /uploads/:id above: no
+// admin session exists on the storefront origin, so <img src> must work
+// unauthenticated.
+app.get('/api/collections/:slug/image', getCollectionImage)
 
 // Public customer-checkout API: mounted before the blanket write-origin
 // guard below (same reason /api/admin/workspace is mounted early) so the
@@ -111,6 +117,7 @@ app.use('/api/pages', contentAccess, pageRoutes)
 app.use('/api/faq', contentAccess, faqRoutes)
 app.use('/api/custom-options', contentAccess, customizationRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
+app.use('/api/admin/collections', guards.requireSession, guards.requireReady, collectionImageRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/topbar', topBarRoutes)
 app.use('/api/menu', menuRoutes)

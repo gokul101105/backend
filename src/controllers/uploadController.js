@@ -17,6 +17,7 @@ export async function serveImage(req, res, next) {
     res.set('Content-Type', image.mime)
     res.set('X-Content-Type-Options', 'nosniff')
     res.set('Cache-Control', 'public, max-age=31536000, immutable')
+    if (req.query.download === '1') res.attachment(req.params.id)
     res.send(image.bytes.buffer ?? image.bytes)
   } catch (error) { next(error) }
 }

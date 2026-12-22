@@ -6,6 +6,7 @@ import { importData, readData, writeData } from './database.js'
 import { isOpenReturn, RETURN_STATUSES } from './returns.js'
 import { ORDER_FLOW } from './seed.js'
 import { canCancel } from './workflows.js'
+import { catalogueMediaKeys } from '../utils/catalogueImages.js'
 
 function prepareSettings(input) {
   const { storeName, email, phone, address } = Object.fromEntries(
@@ -33,7 +34,18 @@ export const settings = {
     return data.settings
   })
 }
-export const catalogueMedia = () => readData(data => data.content)
+// Same image-URL computation displayRows() applies for the public storefront
+// read, mirrored here so the admin's own preview (which reads this raw
+// content record, not the storefront endpoint) also reflects an uploaded
+// collection image — otherwise it only shows up from local component state
+// right after the upload and reverts to blank on the next reload/tab switch.
+export const catalogueMedia = () => readData(data => {
+  const key = catalogueMediaKeys.collections
+  const media = Object.fromEntries(Object.entries(data.content[key]).map(([slug, image]) => [
+    slug, image?.imageId ? { imageUrl: `/api/collections/${slug}/image`, imageFileName: image.imageFileName } : image
+  ]))
+  return { ...data.content, [key]: media }
+})
 export const snapshot = () => readData(data => Object.fromEntries(Object.entries(data).map(([key, value]) => [key + '.json', value])))
 
 export const dashboard = day => readData(data => {
