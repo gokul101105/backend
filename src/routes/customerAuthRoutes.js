@@ -97,6 +97,19 @@ export default function customerAuthRoutes(config, guards) {
       customer = await Customer.findById(identity.customerId)
       if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
     } else {
+      // Still no auto-merge (see the comment above) — but if this email
+      // already belongs to an existing phone/OTP account, warn instead of
+      // silently creating a second, disconnected customer record.
+      if (token.email) {
+        const existingByEmail = await Customer.findOne({ email: token.email })
+        const linkedToMobile = existingByEmail
+          && await CustomerAuthIdentity.findOne({ customerId: existingByEmail._id, provider: 'mobile' })
+        if (linkedToMobile) {
+          throw authError(409,
+            'An account with this email already exists. Sign in with your mobile number, then link Google from Account Settings.',
+            'EMAIL_LINKED_TO_MOBILE_ACCOUNT')
+        }
+      }
       const name = clean(token.name) || (token.email ? token.email.split('@')[0] : 'Dripp Customer')
       customer = await Customer.create({ name, email: token.email })
       await createIdentity('google', token.sub, customer._id, token.email)
