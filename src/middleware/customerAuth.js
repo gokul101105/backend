@@ -29,7 +29,7 @@ export function customerGuards(config) {
     next()
   })
   const rateLimitOtp = asyncRoute(async (req, _res, next) => {
-    const phone = normalizePhone(req.body?.phone) || req.body?.newPhone || 'invalid'
+    const phone = normalizePhone(req.body?.phone) || normalizePhone(req.body?.newPhone) || ''
     await limitOtp(req.ip, phone, config)
     next()
   })

@@ -5,10 +5,11 @@ import CustomerAuthIdentity from '../models/CustomerAuthIdentity.js'
 import { clean } from '../operations/utils/validate.js'
 import { asyncRoute, customerSessionToken } from '../middleware/customerAuth.js'
 import { verifyGoogleIdToken } from '../services/googleAuth.js'
+import { verifyMsg91AccessToken } from '../services/msg91Auth.js'
 import {
-  authError, consumeOtpChallenge, createIdentity, createOtpChallenge, customerViewWithMethods,
-  findIdentity, newSession, normalizePhone, revokeAllSessions, revokeSession, signTicket,
-  validEmail, verifyTicket
+  authError, consumeOnceToken, consumeOtpChallenge, createIdentity, createOtpChallenge,
+  customerViewWithMethods, findIdentity, newSession, normalizePhone, revokeAllSessions,
+  revokeSession, signTicket, validEmail, verifyTicket
 } from '../services/customerAuth.js'
 
 function checkFields(fields) {
@@ -33,6 +34,53 @@ export default function customerAuthRoutes(config, guards) {
     return phone
   }
 
+  async function completeMobileLogin(res, phone, ticketMeta) {
+    const identity = await findIdentity('mobile', phone)
+    if (!identity) {
+      const verificationTicket = signTicket({ phone, ...ticketMeta })
+      return { status: 'new', verificationTicket }
+    }
+
+    const customer = await Customer.findById(identity.customerId)
+    if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
+    await sendSessionCookie(res, customer)
+    return { status: 'returning', customer: await customerViewWithMethods(customer) }
+  }
+
+  async function applyMobileChange(customerId, newPhone) {
+    if (await findIdentity('mobile', newPhone)) throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
+
+    const previous = await Customer.findById(customerId).select('phone phoneVerifiedAt').lean()
+    let updatedCustomer
+    try {
+      updatedCustomer = await Customer.findByIdAndUpdate(
+        customerId, { phone: newPhone, phoneVerifiedAt: new Date() }, { new: true }
+      )
+    } catch (error) {
+      if (error?.code === 11000) throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
+      throw error
+    }
+
+    // upsert: a Google-only customer adding their first phone number has no
+    // existing 'mobile' identity to update yet — this both changes an
+    // existing number and adds a first one with the same call.
+    try {
+      await CustomerAuthIdentity.updateOne(
+        { provider: 'mobile', customerId }, { subject: newPhone }, { upsert: true }
+      )
+    } catch (error) {
+      const rollback = previous?.phone
+        ? { $set: { phone: previous.phone, phoneVerifiedAt: previous.phoneVerifiedAt ?? null } }
+        : { $unset: { phone: 1, phoneVerifiedAt: 1 } }
+      await Customer.findByIdAndUpdate(customerId, rollback).catch(() => {})
+      if (error?.code === 11000 || error?.code === 'IDENTITY_ALREADY_LINKED') {
+        throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
+      }
+      throw error
+    }
+    return customerViewWithMethods(updatedCustomer)
+  }
+
   // --- Mobile OTP: login / first-time signup -------------------------------
 
   router.post('/otp/send', guards.rateLimitOtp, asyncRoute(async (req, res) => {
@@ -44,20 +92,19 @@ export default function customerAuthRoutes(config, guards) {
   router.post('/otp/verify', asyncRoute(async (req, res) => {
     const phone = requirePhone(req.body?.phone)
     const challenge = await consumeOtpChallenge({ phone, purpose: 'login', code: req.body?.code })
-
-    const identity = await findIdentity('mobile', phone)
-    if (!identity) {
-      const verificationTicket = signTicket({ phone, challengeId: String(challenge._id) })
-      return res.json({ status: 'new', verificationTicket })
-    }
-
-    const customer = await Customer.findById(identity.customerId)
-    if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
-    await sendSessionCookie(res, customer)
-    res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
+    res.json(await completeMobileLogin(res, phone, { challengeId: String(challenge._id) }))
   }))
 
-  router.post('/profile/complete', asyncRoute(async (req, res) => {
+  router.post('/otp/msg91', guards.rateLimitOtp, asyncRoute(async (req, res) => {
+    const rawToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : ''
+    const phone = await verifyMsg91AccessToken(rawToken, config.msg91AuthKey)
+    if (!await consumeOnceToken('msg91-token', rawToken)) {
+      throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
+    }
+    res.json(await completeMobileLogin(res, phone, { provider: 'msg91' }))
+  }))
+
+  router.post('/profile/complete', guards.rateLimitOtp, asyncRoute(async (req, res) => {
     const payload = verifyTicket(req.body?.verificationTicket)
     if (!payload?.phone) throw authError(401, 'Please verify your mobile number again.', 'VERIFICATION_EXPIRED')
     const phone = payload.phone
@@ -69,12 +116,34 @@ export default function customerAuthRoutes(config, guards) {
     if (!validEmail(email)) fields.email = 'Enter a valid email address.'
     checkFields(fields)
 
+    if (payload.jti && !await consumeOnceToken('ticket', payload.jti)) {
+      throw authError(401, 'Please verify your mobile number again.', 'VERIFICATION_EXPIRED')
+    }
+
     if (await findIdentity('mobile', phone)) {
       throw authError(409, 'This number is already registered. Please sign in instead.', 'PHONE_IN_USE')
     }
 
-    const customer = await Customer.create({ phone, name, email, phoneVerifiedAt: new Date() })
-    await createIdentity('mobile', phone, customer._id)
+    let customer
+    try {
+      customer = await Customer.create({ phone, name, email, phoneVerifiedAt: new Date() })
+    } catch (error) {
+      if (error?.code === 11000) {
+        throw authError(409, 'This number is already registered. Please sign in instead.', 'PHONE_IN_USE')
+      }
+      throw error
+    }
+
+    try {
+      await createIdentity('mobile', phone, customer._id)
+    } catch (error) {
+      await Customer.deleteOne({ _id: customer._id }).catch(() => {})
+      if (error?.code === 'IDENTITY_ALREADY_LINKED') {
+        throw authError(409, 'This number is already registered. Please sign in instead.', 'PHONE_IN_USE')
+      }
+      throw error
+    }
+
     await sendSessionCookie(res, customer)
     res.status(201).json({ customer: await customerViewWithMethods(customer) })
   }))
@@ -147,18 +216,16 @@ export default function customerAuthRoutes(config, guards) {
   router.post('/mobile/change/verify', guards.requireCustomerSession, asyncRoute(async (req, res) => {
     const newPhone = requirePhone(req.body?.newPhone)
     await consumeOtpChallenge({ phone: newPhone, purpose: 'change-number', code: req.body?.code })
-    if (await findIdentity('mobile', newPhone)) throw authError(409, 'That number is already in use.', 'PHONE_IN_USE')
+    res.json({ customer: await applyMobileChange(req.customer._id, newPhone) })
+  }))
 
-    // upsert: a Google-only customer adding their first phone number has no
-    // existing 'mobile' identity to update yet — this both changes an
-    // existing number and adds a first one with the same call.
-    await CustomerAuthIdentity.updateOne(
-      { provider: 'mobile', customerId: req.customer._id }, { subject: newPhone }, { upsert: true }
-    )
-    const customer = await Customer.findByIdAndUpdate(
-      req.customer._id, { phone: newPhone, phoneVerifiedAt: new Date() }, { new: true }
-    )
-    res.json({ customer: await customerViewWithMethods(customer) })
+  router.post('/mobile/change/msg91', guards.requireCustomerSession, guards.rateLimitOtp, asyncRoute(async (req, res) => {
+    const rawToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : ''
+    const newPhone = await verifyMsg91AccessToken(rawToken, config.msg91AuthKey)
+    if (!await consumeOnceToken('msg91-token', rawToken)) {
+      throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
+    }
+    res.json({ customer: await applyMobileChange(req.customer._id, newPhone) })
   }))
 
   // --- Explicit Google link/unlink from account settings -------------------

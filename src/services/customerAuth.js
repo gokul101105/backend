@@ -100,7 +100,7 @@ export async function limitOtp(ip, phone, config) {
   const bucket = Math.floor(Date.now() / otpAttemptWindow)
   const expiresAt = new Date((bucket + 1) * otpAttemptWindow)
   const ipCount = await incrementCounter(digest(bucket + ':ip:' + ip), expiresAt)
-  const phoneCount = await incrementCounter(digest(bucket + ':phone:' + phone), expiresAt)
+  const phoneCount = phone ? await incrementCounter(digest(bucket + ':phone:' + phone), expiresAt) : 0
   if (ipCount > config.otpSendMaxPerIp15Min || phoneCount > config.otpSendMaxPerPhone15Min) {
     throw authError(429, 'Too many code requests. Try again later.', 'OTP_RATE_LIMITED')
   }
@@ -172,12 +172,32 @@ export async function createIdentity(provider, subject, customerId, email = '') 
 // Mongo collection or new required env var is needed for this. Set
 // CUSTOMER_LINK_TICKET_SECRET to a stable value only if running multiple
 // backend instances behind a load balancer (not the case today).
-const linkTicketSecret = process.env.CUSTOMER_LINK_TICKET_SECRET ?? randomBytes(32).toString('hex')
+const linkTicketSecret = process.env.CUSTOMER_LINK_TICKET_SECRET || randomBytes(32).toString('hex')
 
 export function signTicket(payload, ttlMs = 10 * 60 * 1000) {
-  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + ttlMs })).toString('base64url')
+  const jti = randomBytes(16).toString('hex')
+  const body = Buffer.from(JSON.stringify({ ...payload, jti, exp: Date.now() + ttlMs })).toString('base64url')
   const sig = createHmac('sha256', linkTicketSecret).update(body).digest('base64url')
   return body + '.' + sig
+}
+
+/**
+ * Atomically records a single-use token/ticket ID with a TTL in MongoDB.
+ * Returns true on first use and false if it was already consumed.
+ */
+export async function consumeOnceToken(namespace, token, ttlMs = 10 * 60 * 1000) {
+  if (!token) return false
+  try {
+    await CustomerOtpAttempt.create({
+      _id: digest(namespace + ':' + token),
+      count: 1,
+      expiresAt: new Date(Date.now() + ttlMs)
+    })
+    return true
+  } catch (error) {
+    if (error?.code === 11000) return false
+    throw error
+  }
 }
 
 export function verifyTicket(ticket) {
