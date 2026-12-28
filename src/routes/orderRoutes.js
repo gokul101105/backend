@@ -16,7 +16,7 @@ export default function orderRoutes(customerGuards, trackingConfig) {
   router.use(customerGuards.optionalCustomerSession)
 
   router.post('/', asyncRoute(async (req, res) => {
-    const body = req.customer ? { ...req.body, phone: req.customer.phone } : req.body
+    const body = req.customer ? { ...req.body, phone: req.customer.phone || req.body.phone } : req.body
     res.status(201).json(await createCustomerOrder(body))
   }))
 
