@@ -8,8 +8,9 @@ import { verifyGoogleIdToken } from '../services/googleAuth.js'
 import { verifyMsg91AccessToken } from '../services/msg91Auth.js'
 import {
   authError, consumeOnceToken, consumeOtpChallenge, createIdentity, createOtpChallenge,
-  customerViewWithMethods, escapeRegExp, findIdentity, maskPhone, newSession, normalizeEmail,
-  normalizePhone, revokeAllSessions, revokeSession, signTicket, validEmail, verifyTicket
+  customerViewWithMethods, escapeRegExp, findIdentity, limitOtp, maskPhone, newSession,
+  normalizeEmail, normalizePhone, revokeAllSessions, revokeSession, signTicket, validEmail,
+  verifyTicket
 } from '../services/customerAuth.js'
 
 const googleLinkExpired = () => authError(
@@ -107,6 +108,10 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     if (!await consumeOnceToken('msg91-token', rawToken)) {
       throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
     }
+    await limitOtp(null, 'verify:' + phone, {
+      ...config,
+      otpSendMaxPerPhone15Min: config.otpSendMaxPerPhone15Min * 2
+    })
     res.json(await completeMobileLogin(res, phone, { provider: 'msg91' }))
   }))
 
@@ -114,6 +119,7 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     const payload = verifyTicket(req.body?.verificationTicket)
     if (!payload?.phone) throw authError(401, 'Please verify your mobile number again.', 'VERIFICATION_EXPIRED')
     const phone = payload.phone
+    await limitOtp(null, 'profile:' + phone, config)
 
     const name = clean(req.body?.name)
     const email = normalizeEmail(req.body?.email)
@@ -222,6 +228,10 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     if (!await consumeOnceToken('msg91-token', rawToken)) {
       throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
     }
+    await limitOtp(null, 'verify:' + phone, {
+      ...config,
+      otpSendMaxPerPhone15Min: config.otpSendMaxPerPhone15Min * 2
+    })
 
     if (!payload.expectedPhones.includes(phone)) {
       throw authError(
@@ -271,6 +281,7 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     if (payload?.purpose !== 'google-link' || !payload?.sub) {
       throw googleLinkExpired()
     }
+    await limitOtp(null, 'google:' + payload.sub, config)
     if (payload.jti && !await consumeOnceToken('google-link-ticket', payload.jti)) {
       throw googleLinkExpired()
     }
@@ -335,6 +346,10 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     if (!await consumeOnceToken('msg91-token', rawToken)) {
       throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
     }
+    await limitOtp(null, 'verify:' + newPhone, {
+      ...config,
+      otpSendMaxPerPhone15Min: config.otpSendMaxPerPhone15Min * 2
+    })
     res.json({ customer: await applyMobileChange(req.customer._id, newPhone) })
   }))
 

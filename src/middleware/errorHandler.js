@@ -20,7 +20,16 @@ export function errorHandler(err, req, res, _next) {
   // field messages instead of falling through to a generic 500.
   if (err.fields || err.constructor === Error) err.status ??= 400
   if (err.status >= 400 && err.status < 500) {
-    return res.status(err.status).json({ message: err.message, code: err.code, fields: err.fields })
+    return res.status(err.status).json({
+      message: err.message,
+      code: err.code,
+      fields: err.fields,
+      ...(err.retryAfterMs ? { retryAfterMs: err.retryAfterMs } : {})
+    })
+  }
+  if (err.status >= 500 && err.status < 600 && typeof err.code === 'string') {
+    console.error(req.method, req.originalUrl, err.status, err.code)
+    return res.status(err.status).json({ message: err.message, code: err.code })
   }
   console.error(err.name, err.code ?? '')
   res.status(500).json({ message: 'Something went wrong. Please try again.' })

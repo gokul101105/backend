@@ -54,9 +54,14 @@ function hashOtp(code, salt) {
 
 export async function createOtpChallenge({ phone, purpose, linkContext, config }) {
   const now = Date.now()
+  const cooldownMs = Math.min(config.otpResendCooldownMs, 15 * 1000)
   const existing = await CustomerOtpChallenge.findOne({ phone, purpose, consumed: false }).sort({ _id: -1 })
-  if (existing && now - existing.lastSentAt.getTime() < config.otpResendCooldownMs) {
-    throw authError(429, 'Please wait before requesting another code.', 'OTP_COOLDOWN', undefined)
+  if (existing && now - existing.lastSentAt.getTime() < cooldownMs) {
+    const retryAfterMs = Math.max(1000, cooldownMs - (now - existing.lastSentAt.getTime()))
+    throw Object.assign(
+      authError(429, `Please wait ${Math.ceil(retryAfterMs / 1000)} seconds before trying again.`, 'OTP_COOLDOWN'),
+      { retryAfterMs }
+    )
   }
 
   const code = newOtpCode(config.otpLength)
@@ -65,21 +70,27 @@ export async function createOtpChallenge({ phone, purpose, linkContext, config }
   const lastSentAt = new Date(now)
   const resendCount = (existing?.resendCount ?? -1) + 1
 
-  if (existing) {
-    await CustomerOtpChallenge.updateOne({ _id: existing._id }, { consumed: true })
-  }
-  await CustomerOtpChallenge.create({
+  const created = await CustomerOtpChallenge.create({
     phone, purpose, codeHash: hashOtp(code, salt), salt, maxAttempts: config.otpMaxAttempts,
     resendCount, lastSentAt, expiresAt, linkContext
   })
 
-  await resolveSmsProvider(config).send(phone, code)
+  try {
+    await resolveSmsProvider(config).send(phone, code)
+  } catch (error) {
+    await CustomerOtpChallenge.deleteOne({ _id: created._id }).catch(() => {})
+    throw error
+  }
+
+  if (existing) {
+    await CustomerOtpChallenge.updateOne({ _id: existing._id }, { consumed: true })
+  }
 
   // The dev console provider only logs the code to the server's own
   // terminal, which is useless when the backend runs somewhere the tester
   // can't see (or just isn't watching) — surface it back to the response
   // too, but only under the same local-dev gate, never in production.
-  return { cooldownMs: config.otpResendCooldownMs, expiresAt, devCode: config.devOtpBypassEnabled ? code : undefined }
+  return { cooldownMs, expiresAt, devCode: config.devOtpBypassEnabled ? code : undefined }
 }
 
 export async function consumeOtpChallenge({ phone, purpose, code }) {
@@ -98,16 +109,21 @@ export async function consumeOtpChallenge({ phone, purpose, code }) {
     await CustomerOtpChallenge.updateOne({ _id: challenge._id }, { $inc: { attempts: 1 } })
     throw authError(401, 'That code is incorrect.', 'OTP_INVALID')
   }
-  await CustomerOtpChallenge.updateOne({ _id: challenge._id }, { consumed: true })
-  return challenge
+  const consumed = await CustomerOtpChallenge.findOneAndUpdate(
+    { _id: challenge._id, consumed: false },
+    { $set: { consumed: true } },
+    { new: true }
+  )
+  if (!consumed) throw authError(401, 'Enter the code we just sent you.', 'OTP_INVALID')
+  return consumed
 }
 
-export async function limitOtp(ip, phone, config) {
+export async function limitOtp(_ip, phone, config) {
+  if (!phone) return
   const bucket = Math.floor(Date.now() / otpAttemptWindow)
   const expiresAt = new Date((bucket + 1) * otpAttemptWindow)
-  const ipCount = await incrementCounter(digest(bucket + ':ip:' + ip), expiresAt)
-  const phoneCount = phone ? await incrementCounter(digest(bucket + ':phone:' + phone), expiresAt) : 0
-  if (ipCount > config.otpSendMaxPerIp15Min || phoneCount > config.otpSendMaxPerPhone15Min) {
+  const phoneCount = await incrementCounter(digest(bucket + ':phone:' + phone), expiresAt)
+  if (phoneCount > config.otpSendMaxPerPhone15Min) {
     throw authError(429, 'Too many code requests. Try again later.', 'OTP_RATE_LIMITED')
   }
 }
