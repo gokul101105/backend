@@ -8,15 +8,21 @@ import { verifyGoogleIdToken } from '../services/googleAuth.js'
 import { verifyMsg91AccessToken } from '../services/msg91Auth.js'
 import {
   authError, consumeOnceToken, consumeOtpChallenge, createIdentity, createOtpChallenge,
-  customerViewWithMethods, findIdentity, newSession, normalizePhone, revokeAllSessions,
-  revokeSession, signTicket, validEmail, verifyTicket
+  customerViewWithMethods, escapeRegExp, findIdentity, maskPhone, newSession, normalizeEmail,
+  normalizePhone, revokeAllSessions, revokeSession, signTicket, validEmail, verifyTicket
 } from '../services/customerAuth.js'
+
+const googleLinkExpired = () => authError(
+  401,
+  'Your Google sign-in session expired. Please continue with Google again.',
+  'GOOGLE_LINK_EXPIRED'
+)
 
 function checkFields(fields) {
   if (Object.keys(fields).length) throw authError(400, 'Check the highlighted fields.', undefined, fields)
 }
 
-export default function customerAuthRoutes(config, guards) {
+export default function customerAuthRoutes(config, guards, { verifyGoogleToken = verifyGoogleIdToken } = {}) {
   const router = Router()
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -110,7 +116,7 @@ export default function customerAuthRoutes(config, guards) {
     const phone = payload.phone
 
     const name = clean(req.body?.name)
-    const email = clean(req.body?.email)
+    const email = normalizeEmail(req.body?.email)
     const fields = {}
     if (!name || name.length > 160) fields.name = 'Enter your name.'
     if (!validEmail(email)) fields.email = 'Enter a valid email address.'
@@ -159,32 +165,136 @@ export default function customerAuthRoutes(config, guards) {
   // — never silently by matching email, which this skips entirely.
 
   router.post('/google', asyncRoute(async (req, res) => {
-    const token = await verifyGoogleIdToken(req.body?.idToken, config.googleClientId)
+    const token = await verifyGoogleToken(req.body?.idToken, config.googleClientId)
     const identity = await findIdentity('google', token.sub)
     let customer
     if (identity) {
       customer = await Customer.findById(identity.customerId)
       if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
     } else {
-      // Still no auto-merge (see the comment above) — but if this email
-      // already belongs to an existing phone/OTP account, warn instead of
-      // silently creating a second, disconnected customer record.
-      if (token.email) {
-        const existingByEmail = await Customer.findOne({ email: token.email })
-        const linkedToMobile = existingByEmail
-          && await CustomerAuthIdentity.findOne({ customerId: existingByEmail._id, provider: 'mobile' })
-        if (linkedToMobile) {
-          throw authError(409,
-            'An account with this email already exists. Sign in with your mobile number, then link Google from Account Settings.',
-            'EMAIL_LINKED_TO_MOBILE_ACCOUNT')
+      const normalizedEmail = normalizeEmail(token.email)
+      if (normalizedEmail && token.emailVerified) {
+        const emailPattern = new RegExp(`^${escapeRegExp(normalizedEmail)}$`, 'i')
+        const candidates = await Customer.find({ email: emailPattern, status: 'active' }).lean()
+        if (candidates.length) {
+          const mobileIdentities = await CustomerAuthIdentity.find({
+            customerId: { $in: candidates.map(candidate => candidate._id) },
+            provider: 'mobile'
+          }).lean()
+          if (mobileIdentities.length) {
+            const googleLinkTicket = signTicket({
+              purpose: 'google-link',
+              sub: token.sub,
+              email: normalizedEmail,
+              name: clean(token.name),
+              expectedPhones: mobileIdentities.map(mobile => mobile.subject)
+            })
+            return res.json({
+              status: 'link_required',
+              email: normalizedEmail,
+              maskedPhone: maskPhone(mobileIdentities[0].subject),
+              googleLinkTicket
+            })
+          }
         }
       }
-      const name = clean(token.name) || (token.email ? token.email.split('@')[0] : 'Dripp Customer')
-      customer = await Customer.create({ name, email: token.email })
-      await createIdentity('google', token.sub, customer._id, token.email)
+      const name = clean(token.name) || (normalizedEmail ? normalizedEmail.split('@')[0] : 'Dripp Customer')
+      customer = await Customer.create({ name, email: normalizedEmail })
+      try {
+        await createIdentity('google', token.sub, customer._id, normalizedEmail)
+      } catch (error) {
+        await Customer.deleteOne({ _id: customer._id }).catch(() => {})
+        throw error
+      }
     }
     await sendSessionCookie(res, customer)
     res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
+  }))
+
+  router.post('/google/link-with-mobile', guards.rateLimitOtp, asyncRoute(async (req, res) => {
+    const payload = verifyTicket(req.body?.googleLinkTicket)
+    if (payload?.purpose !== 'google-link' || !payload?.sub || !Array.isArray(payload?.expectedPhones)) {
+      throw googleLinkExpired()
+    }
+
+    const rawToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : ''
+    const phone = await verifyMsg91AccessToken(rawToken, config.msg91AuthKey)
+    if (!await consumeOnceToken('msg91-token', rawToken)) {
+      throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
+    }
+
+    if (!payload.expectedPhones.includes(phone)) {
+      throw authError(
+        409,
+        'That mobile number does not match the account for this email. Verify the number shown or create a separate Google account.',
+        'PHONE_MISMATCH'
+      )
+    }
+
+    const mobileIdentity = await findIdentity('mobile', phone)
+    const customer = mobileIdentity ? await Customer.findById(mobileIdentity.customerId) : null
+    if (!customer || customer.status !== 'active') {
+      throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
+    }
+
+    const existingGoogle = await findIdentity('google', payload.sub)
+    if (existingGoogle && String(existingGoogle.customerId) !== String(customer._id)) {
+      throw authError(409, 'This Google account is already linked to another Dripp account.', 'GOOGLE_ALREADY_LINKED_ELSEWHERE')
+    }
+    const accountGoogle = await CustomerAuthIdentity.findOne({ customerId: customer._id, provider: 'google' })
+    if (accountGoogle && accountGoogle.subject !== payload.sub) {
+      throw authError(
+        409,
+        'This mobile account is already linked to a different Google account. Create a separate Google account instead.',
+        'MOBILE_ALREADY_LINKED_TO_OTHER_GOOGLE'
+      )
+    }
+
+    if (payload.jti && !await consumeOnceToken('google-link-ticket', payload.jti)) {
+      throw googleLinkExpired()
+    }
+
+    if (!existingGoogle) {
+      await createIdentity('google', payload.sub, customer._id, payload.email || '')
+    }
+    if (!customer.email && payload.email) {
+      await Customer.updateOne({ _id: customer._id }, { email: payload.email })
+      customer.email = payload.email
+    }
+
+    await sendSessionCookie(res, customer)
+    res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
+  }))
+
+  router.post('/google/create-separate', guards.rateLimitOtp, asyncRoute(async (req, res) => {
+    const payload = verifyTicket(req.body?.googleLinkTicket)
+    if (payload?.purpose !== 'google-link' || !payload?.sub) {
+      throw googleLinkExpired()
+    }
+    if (payload.jti && !await consumeOnceToken('google-link-ticket', payload.jti)) {
+      throw googleLinkExpired()
+    }
+
+    const existing = await findIdentity('google', payload.sub)
+    if (existing) {
+      const customer = await Customer.findById(existing.customerId)
+      if (!customer || customer.status !== 'active') throw authError(403, 'This account is not available.', 'ACCOUNT_SUSPENDED')
+      await sendSessionCookie(res, customer)
+      return res.json({ status: 'returning', customer: await customerViewWithMethods(customer) })
+    }
+
+    const email = normalizeEmail(payload.email)
+    const name = clean(payload.name) || (email ? email.split('@')[0] : 'Dripp Customer')
+    const customer = await Customer.create({ name, email })
+    try {
+      await createIdentity('google', payload.sub, customer._id, email)
+    } catch (error) {
+      await Customer.deleteOne({ _id: customer._id }).catch(() => {})
+      throw error
+    }
+
+    await sendSessionCookie(res, customer)
+    res.status(201).json({ status: 'returning', customer: await customerViewWithMethods(customer) })
   }))
 
   // --- Session lifecycle -------------------------------------------------
@@ -231,7 +341,7 @@ export default function customerAuthRoutes(config, guards) {
   // --- Explicit Google link/unlink from account settings -------------------
 
   router.post('/google/link', guards.requireCustomerSession, asyncRoute(async (req, res) => {
-    const token = await verifyGoogleIdToken(req.body?.idToken, config.googleClientId)
+    const token = await verifyGoogleToken(req.body?.idToken, config.googleClientId)
     const existing = await findIdentity('google', token.sub)
     if (existing && String(existing.customerId) !== String(req.customer._id)) {
       throw authError(409, 'This Google account is already linked to another Dripp account.', 'GOOGLE_ALREADY_LINKED_ELSEWHERE')

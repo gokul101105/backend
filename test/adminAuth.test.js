@@ -132,31 +132,39 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
     }
   })
 
-  async function createStaff(name, email) {
-    const result = await request('/admin/users', { method: 'POST', cookie: ownerCookie, body: { name, email, role: 'owner' } })
+  async function createUser(name, email, role = 'staff') {
+    const result = await request('/admin/users', { method: 'POST', cookie: ownerCookie, body: { name, email, role } })
     assert.equal(result.status, 201)
-    assert.equal(result.json.user.role, 'staff')
+    assert.equal(result.json.user.role, role)
     return result.json
   }
 
-  const staff = await createStaff('Staff A', 'staff@example.test')
-  await createStaff('Staff B', 'staff-b@example.test')
+  const rejectedOwner = await request('/admin/users', {
+    method: 'POST', cookie: ownerCookie, body: { name: 'Second Owner', email: 'second-owner@example.test', role: 'owner' }
+  })
+  assert.equal(rejectedOwner.status, 400)
+  assert.ok(rejectedOwner.json.fields?.role)
+
+  const staff = await createUser('Staff A', 'staff@example.test', 'staff')
+  const admin = await createUser('Admin A', 'admin@example.test', 'admin')
   const staffId = staff.user.id
   const staffPath = '/admin/users/' + staffId
+  const adminPath = '/admin/users/' + admin.user.id
   const nextPassword = 'new secure staff password'
 
-  await t.test('owner-only actions, forced password change, and session invalidation', async () => {
+  await t.test('role permissions, forced password change, and session invalidation', async () => {
     const members = await request('/admin/users', { cookie: ownerCookie })
     assert.equal(members.json.length, 3)
+    assert.deepEqual(members.json.map(user => user.role), ['owner', 'admin', 'staff'])
     assert.equal(JSON.stringify(members.json).includes(staff.temporaryPassword), false)
     assert.ok(members.json.every(user => !('passwordHash' in user) && !('credentialVersion' in user)))
     const duplicate = await request('/admin/users', {
-      method: 'POST', cookie: ownerCookie, body: { name: 'Duplicate', email: ' STAFF@example.test ' }
+      method: 'POST', cookie: ownerCookie, body: { name: 'Duplicate', email: ' STAFF@example.test ', role: 'staff' }
     })
     assert.equal(duplicate.status, 409)
     assert.equal((await request('/admin/users/' + owner.id, {
       method: 'PATCH', cookie: ownerCookie, body: { active: false }
-    })).status, 404)
+    })).status, 403)
 
     const temporary = await signIn(staff.user.email, staff.temporaryPassword)
     assert.equal(temporary.json.user.mustChangePassword, true)
@@ -167,10 +175,35 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
     assert.equal((await request('/admin/users', { cookie: updated.cookie })).status, 403)
     assert.equal((await request(staffPath + '/reset-password', { method: 'POST', cookie: updated.cookie })).status, 403)
     assert.equal((await request('/menu', { cookie: updated.cookie })).status, 200)
+
+    const adminTemp = await signIn(admin.user.email, admin.temporaryPassword)
+    const adminPassword = 'new secure admin password'
+    const adminSession = await changePassword(adminTemp.cookie, admin.temporaryPassword, adminPassword)
+    assert.equal((await request('/admin/users', { cookie: adminSession.cookie })).status, 200)
+    assert.equal((await request('/admin/users/' + owner.id, {
+      method: 'PATCH', cookie: adminSession.cookie, body: { active: false }
+    })).status, 403)
+    assert.equal((await request(adminPath, {
+      method: 'PATCH', cookie: adminSession.cookie, body: { role: 'staff' }
+    })).status, 400)
+    assert.equal((await request(adminPath + '/transfer-owner', {
+      method: 'POST', cookie: adminSession.cookie, body: { currentPassword: adminPassword }
+    })).status, 403)
+
+    const promoted = await request(staffPath, { method: 'PATCH', cookie: adminSession.cookie, body: { role: 'admin' } })
+    assert.equal(promoted.status, 200)
+    assert.equal(promoted.json.role, 'admin')
+    assert.equal((await request('/admin/users', { cookie: updated.cookie })).status, 200)
+    const demoted = await request(staffPath, { method: 'PATCH', cookie: adminSession.cookie, body: { role: 'staff' } })
+    assert.equal(demoted.status, 200)
+    assert.equal(demoted.json.role, 'staff')
+    assert.equal((await me(updated.cookie)).status, 401)
+    const refreshedStaff = await signIn(staff.user.email, nextPassword)
+
     const otherSession = await signIn(staff.user.email, nextPassword)
     const setActive = active => request(staffPath, { method: 'PATCH', cookie: ownerCookie, body: { active } })
     assert.equal((await setActive(false)).json.active, false)
-    assert.equal((await me(updated.cookie)).status, 401)
+    assert.equal((await me(refreshedStaff.cookie)).status, 401)
     assert.equal((await me(otherSession.cookie)).status, 401)
     assert.equal((await signIn(staff.user.email, nextPassword)).status, 401)
     assert.equal((await setActive(true)).json.active, true)
@@ -188,11 +221,46 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
     assert.equal(logout.status, 204)
     assert.match(logout.setCookie, /Expires=Thu, 01 Jan 1970/)
     assert.equal((await me(afterReset.cookie)).status, 401)
+
+    const wrongTransfer = await request(adminPath + '/transfer-owner', {
+      method: 'POST', cookie: ownerCookie, body: { currentPassword: 'wrong password here' }
+    })
+    assert.equal(wrongTransfer.status, 400)
+    assert.ok(wrongTransfer.json.fields?.currentPassword)
+
+    const transferred = await request(adminPath + '/transfer-owner', {
+      method: 'POST', cookie: ownerCookie, body: { currentPassword: ownerPassword }
+    })
+    assert.equal(transferred.status, 200)
+    assert.equal(transferred.json.previousOwner.role, 'admin')
+    assert.equal(transferred.json.newOwner.role, 'owner')
+    assert.equal((await me(ownerCookie)).status, 401)
+    assert.equal((await me(transferred.cookie)).json.user.role, 'admin')
+    assert.equal((await me(adminSession.cookie)).status, 401)
+
+    const newOwnerLogin = await signIn(admin.user.email, adminPassword)
+    assert.equal(newOwnerLogin.json.user.role, 'owner')
+    const transferBack = await request('/admin/users/' + owner.id + '/transfer-owner', {
+      method: 'POST', cookie: newOwnerLogin.cookie, body: { currentPassword: adminPassword }
+    })
+    assert.equal(transferBack.status, 200)
+    assert.equal(transferBack.json.newOwner.role, 'owner')
+
+    assert.equal((await request('/admin/users/' + owner.id, {
+      method: 'DELETE', cookie: transferBack.cookie
+    })).status, 403)
+    const deletableStaffSession = await signIn(staff.user.email, reset.json.temporaryPassword)
+    const deleteStaff = await request(staffPath, { method: 'DELETE', cookie: transferBack.cookie })
+    assert.equal(deleteStaff.status, 204)
+    assert.equal((await me(deletableStaffSession.cookie)).status, 401)
+    assert.equal((await signIn(staff.user.email, reset.json.temporaryPassword)).status, 401)
   })
 
   await t.test('expired sessions and excessive attempts are rejected', async () => {
-    await AdminSession.updateOne({ _id: storedSession._id }, { expiresAt: new Date(0) })
-    assert.equal((await me(ownerCookie)).status, 401)
+    const freshOwner = await signIn(owner.email, ownerPassword)
+    const freshSession = await AdminSession.findById(digest(freshOwner.cookie.split('=')[1]))
+    await AdminSession.updateOne({ _id: freshSession._id }, { expiresAt: new Date(0) })
+    assert.equal((await me(freshOwner.cookie)).status, 401)
     for (let attempt = 0; attempt < 10; attempt++) {
       assert.equal((await signIn('unknown@example.test', 'wrong')).status, 401)
     }

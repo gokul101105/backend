@@ -96,7 +96,7 @@ app.use('/api/custom-requests', customRequestRoutes(guards))
 app.use('/api', guards.verifyWriteOrigin)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 app.use('/api/admin/auth', adminAuthRoutes(config, guards))
-app.use('/api/admin/users', adminUserRoutes(guards))
+app.use('/api/admin/users', adminUserRoutes(config, guards))
 app.use('/api/admin/customers', customerAdminRoutes(guards))
 
 function contentAccess(req, res, next) {

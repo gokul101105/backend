@@ -21,6 +21,12 @@ export const normalizePhone = value => {
   return phonePattern.test(last10) ? '+91' + last10 : ''
 }
 export const validEmail = email => !email || (email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+export const normalizeEmail = value => String(value ?? '').trim().toLowerCase()
+export const escapeRegExp = value => String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+export const maskPhone = phone => {
+  const digits = String(phone ?? '').replace(/\D/g, '')
+  return digits.length >= 4 ? '+91 •••••' + digits.slice(-4) : String(phone ?? '')
+}
 
 export function customerView(customer) {
   const { _id, phone, name, email, phoneVerifiedAt, status, lastLoginAt, addresses, createdAt } = customer
