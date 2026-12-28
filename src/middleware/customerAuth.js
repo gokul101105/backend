@@ -30,7 +30,7 @@ export function customerGuards(config) {
   })
   const rateLimitOtp = asyncRoute(async (req, _res, next) => {
     const phone = normalizePhone(req.body?.phone) || normalizePhone(req.body?.newPhone) || ''
-    await limitOtp(req.ip, phone, config)
+    if (phone) await limitOtp(null, phone, config)
     next()
   })
   return { requireCustomerSession, optionalCustomerSession, rateLimitOtp }

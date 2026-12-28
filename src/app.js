@@ -45,15 +45,14 @@ app.use(cors((req, callback) => {
   const origin = req.get('Origin')
   const isAdmin = config.adminOrigins.has(origin)
   const isExplicitPublic = config.publicOrigins.has(origin)
+  const isDevLoopback = Boolean(config.devLoopbackPublic && origin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
   const isOpenPublic = config.publicOrigins.size === 0
   // Credentials are only ever enabled for an exact, explicitly configured
-  // origin (admin or CORS_ORIGIN) — never for the "no CORS_ORIGIN set, allow
-  // anything" fallback below, since that would let any site make
-  // credentialed requests. The storefront needs credentials too now that
-  // customer sessions are a cookie, not just the admin portal.
+  // origin (admin or CORS_ORIGIN, plus localhost/127.0.0.1 loopback in
+  // local non-production dev) — never for arbitrary origins.
   callback(null, {
     origin: Boolean(origin && (isAdmin || isExplicitPublic || isOpenPublic)),
-    credentials: isAdmin || isExplicitPublic
+    credentials: isAdmin || isExplicitPublic || isDevLoopback
   })
 }))
 app.use('/api/admin/workspace', workspaceRoutes(guards))
