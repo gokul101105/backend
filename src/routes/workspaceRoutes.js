@@ -30,11 +30,11 @@ for (const [name, handler] of Object.entries({
   exportStorefrontCatalogue, saveCatalogueMedia, snapshot, recordOrderPayment, recordSelfDelivery, setEstimatedDelivery
 })) commands.set(name, handler)
 
-export default function workspaceRoutes({ requireSession, requireReady, requireOwner, verifyWriteOrigin }) {
+export default function workspaceRoutes({ requireSession, requireReady, requireAdmin, verifyWriteOrigin }) {
   const router = Router()
   router.use(verifyWriteOrigin, requireSession, requireReady)
   router.get('/status', asyncRoute(async (_req, res) => res.json({ ready: await workspaceReady() })))
-  router.post('/import', requireOwner, json({ limit: '12mb' }), asyncRoute(async (req, res) => {
+  router.post('/import', requireAdmin, json({ limit: '12mb' }), asyncRoute(async (req, res) => {
     if (await workspaceReady()) throw authError(409, 'The shared workspace has already been imported.', 'WORKSPACE_ALREADY_IMPORTED')
     res.json(await importWorkspace(req.body?.data, req.body?.confirm === true))
   }))

@@ -3,7 +3,7 @@ import mongoose from 'mongoose'
 const schema = new mongoose.Schema({
   name: { type: String, required: true, maxlength: 80 },
   email: { type: String, required: true, unique: true },
-  role: { type: String, required: true, enum: ['owner', 'staff'] },
+  role: { type: String, required: true, enum: ['owner', 'admin', 'staff'] },
   active: { type: Boolean, required: true, default: true },
   mustChangePassword: { type: Boolean, required: true, default: false },
   passwordHash: { type: String, required: true, select: false },

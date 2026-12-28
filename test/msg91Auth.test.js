@@ -94,7 +94,8 @@ async function withAuthServer(fn) {
     nextId: 1,
     rateLimitBlock: false,
     failIdentityCreate: false,
-    currentCustomer: null
+    currentCustomer: null,
+    verifyGoogle: async () => { throw new Error('verifyGoogle mock not set') }
   }
 
   const originals = {
@@ -103,6 +104,7 @@ async function withAuthServer(fn) {
     createIdentity: CustomerAuthIdentity.create,
     updateIdentity: CustomerAuthIdentity.updateOne,
     createCustomer: Customer.create,
+    findCustomers: Customer.find,
     findCustomerById: Customer.findById,
     updateCustomer: Customer.updateOne,
     findByIdAndUpdateCustomer: Customer.findByIdAndUpdate,
@@ -112,10 +114,20 @@ async function withAuthServer(fn) {
     fetch: globalThis.fetch
   }
 
-  CustomerAuthIdentity.findOne = async ({ provider, subject }) =>
-    state.identities.find((i) => i.provider === provider && i.subject === subject) ?? null
-  CustomerAuthIdentity.find = ({ customerId }) => ({
-    lean: async () => state.identities.filter((i) => String(i.customerId) === String(customerId))
+  CustomerAuthIdentity.findOne = async ({ provider, subject, customerId }) =>
+    state.identities.find((i) =>
+      (!provider || i.provider === provider)
+      && (subject === undefined || i.subject === subject)
+      && (customerId === undefined || String(i.customerId) === String(customerId))
+    ) ?? null
+  CustomerAuthIdentity.find = ({ customerId, provider }) => ({
+    lean: async () => state.identities.filter((i) => {
+      const idOk = customerId && typeof customerId === 'object' && '$in' in customerId
+        ? customerId.$in.some((id) => String(id) === String(i.customerId))
+        : String(i.customerId) === String(customerId)
+      const providerOk = !provider || i.provider === provider
+      return idOk && providerOk
+    })
   })
   CustomerAuthIdentity.create = async (doc) => {
     if (state.failIdentityCreate) throw new Error('DB identity write failed')
@@ -150,6 +162,13 @@ async function withAuthServer(fn) {
     state.customers.push(created)
     return created
   }
+  Customer.find = ({ email, status }) => ({
+    lean: async () => state.customers.filter((c) => {
+      const emailOk = email instanceof RegExp ? email.test(c.email ?? '') : c.email === email
+      const statusOk = !status || c.status === status
+      return emailOk && statusOk
+    })
+  })
   Customer.findById = (id) => {
     const found = state.customers.find((c) => String(c._id) === String(id)) ?? null
     const obj = found ? { ...found } : null
@@ -208,7 +227,7 @@ async function withAuthServer(fn) {
     state.sessions = state.sessions.filter((row) => row._id !== _id)
   }
 
-  const config = customerAuthConfig({ NODE_ENV: 'test', MSG91_AUTH_KEY: 'test-msg91-key' })
+  const config = customerAuthConfig({ NODE_ENV: 'test', MSG91_AUTH_KEY: 'test-msg91-key', GOOGLE_CLIENT_ID: 'test-google-client-id' })
   const guards = {
     rateLimitOtp: (req, _res, next) => {
       if (state.rateLimitBlock) {
@@ -227,7 +246,9 @@ async function withAuthServer(fn) {
 
   const app = express()
   app.use(express.json())
-  app.use('/api/auth/customer', customerAuthRoutes(config, guards))
+  app.use('/api/auth/customer', customerAuthRoutes(config, guards, {
+    verifyGoogleToken: async (idToken) => state.verifyGoogle(idToken)
+  }))
   app.use(errorHandler)
 
   const server = http.createServer(app)
@@ -252,6 +273,7 @@ async function withAuthServer(fn) {
     CustomerAuthIdentity.create = originals.createIdentity
     CustomerAuthIdentity.updateOne = originals.updateIdentity
     Customer.create = originals.createCustomer
+    Customer.find = originals.findCustomers
     Customer.findById = originals.findCustomerById
     Customer.updateOne = originals.updateCustomer
     Customer.findByIdAndUpdate = originals.findByIdAndUpdateCustomer
@@ -500,5 +522,104 @@ test('customerAuthRoutes: session cookie persists across /me and clears on /logo
     } finally {
       Customer.findOne = origFindCustomer
     }
+  })
+})
+
+test('customerAuthRoutes: Google sign-in prompts mobile OTP linking on email match and supports linking or separate account', async () => {
+  await withAuthServer(async ({ state, call, setMockMsg91 }) => {
+    const mobileCust = await Customer.create({
+      phone: '+919876543210',
+      name: 'Existing Mobile User',
+      email: 'SharedUser@gmail.com'
+    })
+    await CustomerAuthIdentity.create({
+      provider: 'mobile',
+      subject: '+919876543210',
+      customerId: mobileCust._id
+    })
+
+    // 1. Unverified Google email does not expose maskedPhone or trigger link prompt
+    state.verifyGoogle = async () => ({
+      sub: 'google-unverified',
+      email: 'shareduser@gmail.com',
+      emailVerified: false,
+      name: 'Unverified'
+    })
+    const unverifiedRes = await call('/google', { idToken: 'tok-unverified' })
+    assert.equal(unverifiedRes.status, 200)
+    assert.equal(unverifiedRes.body.status, 'returning')
+    assert.equal(state.customers.length, 2)
+
+    // 2. Verified Google email matching mobile account case-insensitively returns link_required
+    state.verifyGoogle = async () => ({
+      sub: 'google-sub-1',
+      email: 'shareduser@gmail.com',
+      emailVerified: true,
+      name: 'Shared User'
+    })
+    const linkPrompt = await call('/google', { idToken: 'tok-link' })
+    assert.equal(linkPrompt.status, 200)
+    assert.equal(linkPrompt.body.status, 'link_required')
+    assert.equal(linkPrompt.body.email, 'shareduser@gmail.com')
+    assert.equal(linkPrompt.body.maskedPhone, '+91 •••••3210')
+    assert.ok(linkPrompt.body.googleLinkTicket)
+    assert.equal(state.customers.length, 2)
+
+    // 3. Wrong mobile number returns 409 PHONE_MISMATCH and preserves googleLinkTicket for retry
+    setMockMsg91(async () => ({ ok: true, async json() { return { type: 'success', message: '919000009999' } } }))
+    const wrongPhone = await call('/google/link-with-mobile', {
+      googleLinkTicket: linkPrompt.body.googleLinkTicket,
+      accessToken: 'msg-wrong-phone'
+    })
+    assert.equal(wrongPhone.status, 409)
+    assert.equal(wrongPhone.body.code, 'PHONE_MISMATCH')
+
+    // 4. Matching mobile number + OTP links Google to existing account and sets session cookie
+    setMockMsg91(async () => ({ ok: true, async json() { return { type: 'success', message: '919876543210' } } }))
+    const linked = await call('/google/link-with-mobile', {
+      googleLinkTicket: linkPrompt.body.googleLinkTicket,
+      accessToken: 'msg-right-phone'
+    })
+    assert.equal(linked.status, 200)
+    assert.equal(linked.body.status, 'returning')
+    assert.equal(linked.body.customer.id, String(mobileCust._id))
+    assert.deepEqual(linked.body.customer.authMethods.sort(), ['google', 'mobile'])
+    assert.match(linked.headers.get('set-cookie') ?? '', /dripp_customer_session=/)
+
+    // 5. Consumed googleLinkTicket cannot be replayed
+    const replay = await call('/google/create-separate', {
+      googleLinkTicket: linkPrompt.body.googleLinkTicket
+    })
+    assert.equal(replay.status, 401)
+    assert.equal(replay.body.code, 'GOOGLE_LINK_EXPIRED')
+
+    // 6. Subsequent Google sign-in logs straight into the linked account
+    const direct = await call('/google', { idToken: 'tok-link-again' })
+    assert.equal(direct.status, 200)
+    assert.equal(direct.body.customer.id, String(mobileCust._id))
+
+    // 7. Create separate Google account path when user has another Google account matching an existing mobile email
+    state.verifyGoogle = async () => ({
+      sub: 'google-sub-2',
+      email: 'shareduser@gmail.com',
+      emailVerified: true,
+      name: 'Separate User'
+    })
+    const prompt2 = await call('/google', { idToken: 'tok-sep' })
+    assert.equal(prompt2.body.status, 'link_required')
+
+    const separate = await call('/google/create-separate', {
+      googleLinkTicket: prompt2.body.googleLinkTicket
+    })
+    assert.equal(separate.status, 201)
+    assert.equal(separate.body.status, 'returning')
+    assert.notEqual(separate.body.customer.id, String(mobileCust._id))
+    assert.deepEqual(separate.body.customer.authMethods, ['google'])
+    assert.match(separate.headers.get('set-cookie') ?? '', /dripp_customer_session=/)
+
+    // 8. Subsequent Google sign-in with google-sub-2 logs straight into the separate Google account
+    const directSep = await call('/google', { idToken: 'tok-sep-again' })
+    assert.equal(directSep.status, 200)
+    assert.equal(directSep.body.customer.id, separate.body.customer.id)
   })
 })

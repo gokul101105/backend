@@ -28,9 +28,15 @@ export function adminGuards(config) {
     }
     next()
   }
+  const requireAdmin = (req, _res, next) => {
+    if (!['owner', 'admin'].includes(req.adminSession.user.role)) {
+      return next(authError(403, 'Admin access is required.', 'ADMIN_REQUIRED'))
+    }
+    next()
+  }
   const requireOwner = (req, _res, next) => {
     if (req.adminSession.user.role !== 'owner') {
-      return next(authError(403, 'Only the owner can manage admin users.', 'OWNER_REQUIRED'))
+      return next(authError(403, 'Only the store owner can do this.', 'OWNER_REQUIRED'))
     }
     next()
   }
@@ -38,5 +44,5 @@ export function adminGuards(config) {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || config.adminOrigins.has(req.get('Origin'))) return next()
     next(authError(403, 'This request must come from the admin portal.', 'ORIGIN_NOT_ALLOWED'))
   }
-  return { requireSession, requireReady, requireOwner, verifyWriteOrigin }
+  return { requireSession, requireReady, requireAdmin, requireOwner, verifyWriteOrigin }
 }

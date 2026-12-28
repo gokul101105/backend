@@ -17,7 +17,7 @@ export async function updateProfile(req, res, next) {
   try {
     const customer = req.customer
     const name = clean(req.body?.name)
-    const email = clean(req.body?.email)
+    const email = clean(req.body?.email).toLowerCase()
     const fields = {}
     if (!name || name.length > 160) fields.name = 'Enter your name.'
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fields.email = 'Enter a valid email address.'

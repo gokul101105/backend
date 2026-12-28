@@ -6,7 +6,7 @@ Install the backend dependencies with `npm ci`. Copy `.env.example` to `.env` an
 
 Supply `ADMIN_OWNER_EMAIL` and `ADMIN_OWNER_PASSWORD` to the command's environment and run `npm run auth:bootstrap-owner` from `backend`. The optional `ADMIN_OWNER_NAME` defaults to **Store owner**. Use a password from 15 to 128 characters. Supply bootstrap credentials through a trusted terminal or your hosting environment and clear the password variable afterward.
 
-Run `npm run dev` in `backend` and `admin`. Open the admin at `http://localhost:5174` and sign in as the owner. Use **Users → Add staff user** to create staff accounts. Give each staff member the displayed temporary password privately. They will set a new password on first sign-in. The owner can reset a staff password or deactivate a staff account from the same screen.
+Run `npm run dev` in `backend` and `admin`. Open the admin at `http://localhost:5174` and sign in as the owner. Use **Users → Add user** to create **Admin** (full portal access including Users and Workspace Import) or **Staff** accounts. Give each new user the displayed temporary password privately; they will set a new password on first sign-in. Both the owner and admins can promote or demote non-owner roles, reset non-owner passwords, deactivate accounts, or delete non-owner accounts from **Users**. Only the owner can transfer ownership to an active admin who has finished setting their password.
 
 For owner recovery, supply a new `ADMIN_OWNER_PASSWORD` and run `npm run auth:reset-owner-password`. This revokes the owner's previous sessions. Admin accounts and sessions are kept in MongoDB.
 

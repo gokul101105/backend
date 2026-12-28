@@ -60,6 +60,7 @@ test('shared workspace import, mixed orders, stock concurrency and artwork', { s
     return 'dripp_admin_session=' + (await newSession(user)).token
   }
   const owner = await login('owner')
+  const admin = await login('admin')
   const staff = await login('staff')
   async function request(endpoint, { cookie = owner, data, form } = {}) {
     const headers = { Origin: origin }
@@ -76,6 +77,7 @@ test('shared workspace import, mixed orders, stock concurrency and artwork', { s
   assert.equal((await command('orders.list', [], '')).status, 401)
   assert.equal((await command('orders.list')).json.code, 'WORKSPACE_IMPORT_REQUIRED')
   assert.equal((await imported(false, staff)).status, 403)
+  assert.equal((await imported(false, admin)).status, 200)
   assert.equal((await imported(false, owner, {})).status, 400)
   assert.deepEqual((await imported(false)).json, {
     counts: { products: 1, categories: 1, collections: 0, designs: 1, orders: 1, returns: 0, 'inventory-log': 0 }, imported: false
