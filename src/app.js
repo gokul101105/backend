@@ -20,6 +20,8 @@ import recentlyViewedRoutes from './routes/recentlyViewedRoutes.js'
 import customerRoutes from './routes/customerRoutes.js'
 import customRequestRoutes from './routes/customRequestRoutes.js'
 import customizationRoutes from './routes/customizationRoutes.js'
+import couponRoutes from './routes/couponRoutes.js'
+import settingsRoutes from './routes/settingsRoutes.js'
 import customerAuthRoutes from './routes/customerAuthRoutes.js'
 import customerAdminRoutes from './routes/customerAdminRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
@@ -115,6 +117,11 @@ app.use('/api/collections', contentAccess, collectionRoutes)
 app.use('/api/pages', contentAccess, pageRoutes)
 app.use('/api/faq', contentAccess, faqRoutes)
 app.use('/api/custom-options', contentAccess, customizationRoutes)
+app.use('/api/coupons', contentAccess, couponRoutes)
+app.use('/api/settings', (req, res, next) => {
+  if (req.method === 'GET' && req.query.public === 'true') return next()
+  guards.requireSession(req, res, error => error ? next(error) : guards.requireReady(req, res, next))
+}, settingsRoutes)
 app.use('/api/uploads', guards.requireSession, guards.requireReady, uploadRoutes)
 app.use('/api/admin/collections', guards.requireSession, guards.requireReady, collectionImageRoutes)
 app.use('/api/hero-banners', heroBannerRoutes)
