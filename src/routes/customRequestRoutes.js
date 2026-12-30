@@ -12,8 +12,11 @@ export default function customRequestRoutes(guards) {
   // sleeve) submits its files under a `design_<key>` field name, so the set
   // of field names isn't known upfront — upload.any() accepts them all and
   // the controller regroups req.files by fieldname.
-  router.post('/', upload.any(), createCustomRequest)
+  // Drafts deliberately use a separate handler: they must never require the
+  // contact fields that are collected later by the normal checkout flow.
   router.post('/drafts', upload.any(), createCustomRequestDraft)
+  // Legacy direct-submit endpoint retained for older clients/admin records.
+  router.post('/', upload.any(), createCustomRequest)
   router.get('/', guards.requireSession, guards.requireReady, listCustomRequests)
   router.get('/:id/download', guards.requireSession, guards.requireReady, downloadCustomRequestDesigns)
   return router
