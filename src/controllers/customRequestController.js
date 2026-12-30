@@ -131,8 +131,6 @@ export async function createCustomRequestDraft(req, res, next) {
     const category = clean(req.body?.category)
     const size = clean(req.body?.size)
     const color = clean(req.body?.color)
-    const name = clean(req.body?.name)
-    const phone = clean(req.body?.phone)
     const quantity = Number(req.body?.qty) || 1
     const placement = clean(req.body?.placement)
     const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
@@ -145,8 +143,6 @@ export async function createCustomRequestDraft(req, res, next) {
 
     checkFields({
       ...(totalFiles ? {} : { design: 'Upload at least one design to continue.' }),
-      ...(name ? {} : { name: 'Enter your name.' }),
-      ...(phone ? {} : { phone: 'Enter your phone number.' }),
       ...(option ? {} : { category: 'This garment is not available for customization right now.' }),
       ...(option && !price ? { price: 'Set a custom price for this garment in the admin Custom tab.' } : {}),
       ...(option && !option.colors.includes(color) ? { color: 'Choose an available colour.' } : {}),
@@ -159,7 +155,7 @@ export async function createCustomRequestDraft(req, res, next) {
       const imageUrls = await Promise.all(files.map((file) => saveImage(file).then((id) => `/uploads/${id}`)))
       return { key: clean(side.key), label: clean(side.label), imageUrls }
     }))
-    const saved = await CustomRequest.create({ name, phone, category, size, color, qty: quantity, placement, sides, status: 'draft', orderId: '' })
+    const saved = await CustomRequest.create({ category, size, color, qty: quantity, placement, sides, status: 'draft', orderId: '' })
     const images = sides.flatMap((side) => side.imageUrls.map((url) => ({ url, label: side.label })))
     res.status(201).json({
       customRequestId: saved._id.toString(),
