@@ -57,8 +57,12 @@ export async function createCustomRequest(req, res, next) {
     // own Default price (Catalogue → Categories), the same field used to
     // price new products in that category.
     const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
-    const categoryRecord = category ? await readData(data => data.categories.find((row) => row.slug === category)) : null
-    const price = categoryRecord?.defaultPrice
+    const categoryData = category ? await readData(data => ({
+      category: data.categories.find((row) => row.slug === category),
+      fallbackPrice: data.products.find((row) => row.category === category && row.status === 'published')?.price
+    })) : null
+    const categoryRecord = categoryData?.category
+    const price = option?.price ?? categoryRecord?.defaultPrice ?? categoryData?.fallbackPrice
     checkFields({
       ...(name ? {} : { name: 'Enter your name.' }),
       ...(phone ? {} : { phone: 'Enter a phone number.' }),
@@ -130,12 +134,17 @@ export async function createCustomRequestDraft(req, res, next) {
     const quantity = Number(req.body?.qty) || 1
     const placement = clean(req.body?.placement)
     const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
-    const categoryRecord = category ? await readData(data => data.categories.find((row) => row.slug === category)) : null
+    const categoryData = category ? await readData(data => ({
+      category: data.categories.find((row) => row.slug === category),
+      fallbackPrice: data.products.find((row) => row.category === category && row.status === 'published')?.price
+    })) : null
+    const categoryRecord = categoryData?.category
+    const price = option?.price ?? categoryRecord?.defaultPrice ?? categoryData?.fallbackPrice
 
     checkFields({
       ...(totalFiles ? {} : { design: 'Upload at least one design to continue.' }),
       ...(option ? {} : { category: 'This garment is not available for customization right now.' }),
-      ...(option && !categoryRecord?.defaultPrice ? { category: 'This garment needs a default price set before it can be ordered.' } : {}),
+      ...(option && !price ? { price: 'Set a custom price for this garment in the admin Custom tab.' } : {}),
       ...(option && !option.colors.includes(color) ? { color: 'Choose an available colour.' } : {}),
       ...(option && !option.sizes.includes(size) ? { size: 'Choose an available size.' } : {}),
       ...(!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20 ? { qty: 'Choose a quantity from 1 to 20.' } : {})
@@ -156,7 +165,7 @@ export async function createCustomRequestDraft(req, res, next) {
       color,
       size,
       qty: quantity,
-      price: Number(categoryRecord.defaultPrice),
+      price: Number(price),
       images,
       instructions: placement,
     })

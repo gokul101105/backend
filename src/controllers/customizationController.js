@@ -44,17 +44,21 @@ export async function saveCustomizationOption(req, res, next) {
     const enabled = Boolean(req.body?.enabled)
     const colors = cleanList(req.body?.colors)
     const sizes = cleanList(req.body?.sizes)
+    const rawPrice = clean(req.body?.price)
+    const price = rawPrice === '' ? null : Number(rawPrice)
 
     checkFields({
       ...(categorySlug ? {} : { categorySlug: 'A category is required.' }),
       ...(categoryName ? {} : { categoryName: 'A category name is required.' }),
       ...(enabled && !colors.length ? { colors: 'Add at least one colour to enable this category.' } : {}),
-      ...(enabled && !sizes.length ? { sizes: 'Add at least one size to enable this category.' } : {})
+      ...(enabled && !sizes.length ? { sizes: 'Add at least one size to enable this category.' } : {}),
+      ...(rawPrice !== '' && (!Number.isFinite(price) || price <= 0) ? { price: 'Enter a price above zero.' } : {}),
+      ...(enabled && price === null ? { price: 'Set a custom price before enabling this category.' } : {})
     })
 
     const saved = await CustomizationOption.findOneAndUpdate(
       { categorySlug },
-      { categorySlug, categoryName, enabled, colors, sizes },
+      { categorySlug, categoryName, enabled, colors, sizes, price },
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
     )
     res.json(saved)

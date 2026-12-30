@@ -53,9 +53,13 @@ export async function createCustomerOrder(input) {
           ? await CustomizationOption.findOne({ categorySlug: draft.category, enabled: true }).session(session)
           : null
         const categoryRecord = draft ? data.categories.find(row => row.slug === draft.category) : null
+        const fallbackPrice = draft
+          ? data.products.find(row => row.category === draft.category && row.status === 'published')?.price
+          : null
+        const customPrice = option?.price ?? categoryRecord?.defaultPrice ?? fallbackPrice
         const qty = Number(draft?.qty)
         if (!draft || draft.status !== 'draft' || draft.orderId) fields[field + 'customRequestId'] = 'This custom design is no longer available.'
-        if (!option || !categoryRecord?.defaultPrice) fields[field + 'customRequestId'] = 'This custom garment is no longer available.'
+        if (!option || !customPrice) fields[field + 'customRequestId'] = 'This custom garment is no longer available.'
         if (draft && !option?.colors.includes(draft.color)) fields[field + 'color'] = 'This colour is no longer available.'
         if (draft && !option?.sizes.includes(draft.size)) fields[field + 'size'] = 'This size is no longer available.'
         if (!Number.isSafeInteger(qty) || qty < 1 || qty > 20) fields[field + 'qty'] = 'Enter a quantity from 1 to 20.'
@@ -67,7 +71,7 @@ export async function createCustomerOrder(input) {
           color: draft.color,
           size: draft.size,
           qty,
-          price: Number(categoryRecord.defaultPrice),
+          price: Number(customPrice),
           kind: 'custom',
           custom: { instructions: draft.placement, images },
         })

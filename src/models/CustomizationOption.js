@@ -9,6 +9,7 @@ const customizationOptionSchema = new mongoose.Schema({
   enabled: { type: Boolean, default: false },
   colors: { type: [String], default: [] },
   sizes: { type: [String], default: [] },
+  price: { type: Number, default: null, min: 0.01 },
   imageUrl: { type: String, default: '', trim: true },
   imageFileName: { type: String, default: '', trim: true }
 }, { timestamps: true })
