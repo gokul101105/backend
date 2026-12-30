@@ -7,8 +7,10 @@ const designSideSchema = new mongoose.Schema({
 }, { _id: false })
 
 const customRequestSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
-  phone: { type: String, required: true, trim: true },
+  // Draft custom designs are created before checkout, so contact details are
+  // intentionally empty until the normal cart checkout flow supplies them.
+  name: { type: String, default: '', trim: true },
+  phone: { type: String, default: '', trim: true },
   address: { type: String, default: '' },
   city: { type: String, default: '' },
   category: { type: String, default: '' },
