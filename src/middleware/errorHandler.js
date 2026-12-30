@@ -3,6 +3,19 @@ export function notFound(req, res) {
 }
 
 export function errorHandler(err, req, res, _next) {
+  if (err?.code === 11000) {
+    const field = Object.keys(err.keyPattern ?? err.keyValue ?? {})[0] ?? null
+    const message = field === 'slug'
+      ? 'This slug is already in use.'
+      : field === 'email'
+        ? 'This email address is already in use.'
+        : 'This value is already in use.'
+    return res.status(409).json({
+      message,
+      code: 'DUPLICATE_KEY',
+      ...(field ? { fields: { [field]: message } } : {})
+    })
+  }
   if (err.name === 'ValidationError') {
     const fields = Object.fromEntries(Object.entries(err.errors).map(([key, value]) => [key, value.message]))
     return res.status(400).json({ message: 'Check the highlighted fields.', fields })
@@ -20,6 +33,7 @@ export function errorHandler(err, req, res, _next) {
   // field messages instead of falling through to a generic 500.
   if (err.fields || err.constructor === Error) err.status ??= 400
   if (err.status >= 400 && err.status < 500) {
+    if (err.retryAfterMs) res.set('Retry-After', String(Math.ceil(err.retryAfterMs / 1000)))
     return res.status(err.status).json({
       message: err.message,
       code: err.code,

@@ -1,5 +1,7 @@
 import CustomizationOption from '../models/CustomizationOption.js'
 import { checkFields, clean, SIZES } from '../operations/utils/validate.js'
+import { deleteImage, saveImage } from '../services/imageStore.js'
+import { toWebDisplayImage } from '../services/imageProcessing.js'
 
 // The storefront's/admin's shared colour palette (lib/swatches.js, admin's
 // ProductForm.jsx standardColours) — picking one of these renders as a real
@@ -63,7 +65,54 @@ export async function saveCustomizationOption(req, res, next) {
 
 export async function deleteCustomizationOption(req, res, next) {
   try {
-    await CustomizationOption.findOneAndDelete({ categorySlug: clean(req.params.categorySlug) })
+    const deleted = await CustomizationOption.findOneAndDelete({ categorySlug: clean(req.params.categorySlug) })
+    if (deleted?.imageUrl?.startsWith('/uploads/')) {
+      await deleteImage(deleted.imageUrl.slice('/uploads/'.length)).catch(() => {})
+    }
+    res.status(204).end()
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function uploadCustomizationImage(req, res, next) {
+  try {
+    if (!req.file) return res.status(400).json({ message: 'Choose an image file to upload.' })
+    const categorySlug = clean(req.params.categorySlug)
+    const option = await CustomizationOption.findOne({ categorySlug })
+    if (!option) return res.status(404).json({ message: 'Customization category not found.' })
+
+    const { buffer, mimetype } = await toWebDisplayImage(req.file.buffer)
+    const imageId = await saveImage({ ...req.file, buffer, mimetype })
+    const previousUrl = option.imageUrl
+    try {
+      option.imageUrl = `/uploads/${imageId}`
+      option.imageFileName = clean(req.file.originalname).slice(0, 160)
+      await option.save()
+    } catch (error) {
+      await deleteImage(imageId).catch(() => {})
+      throw error
+    }
+    if (previousUrl?.startsWith('/uploads/')) {
+      await deleteImage(previousUrl.slice('/uploads/'.length)).catch(() => {})
+    }
+    res.status(201).json({ imageUrl: option.imageUrl, imageFileName: option.imageFileName })
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function deleteCustomizationImage(req, res, next) {
+  try {
+    const option = await CustomizationOption.findOne({ categorySlug: clean(req.params.categorySlug) })
+    if (!option) return res.status(404).json({ message: 'Customization category not found.' })
+    const previousUrl = option.imageUrl
+    option.imageUrl = ''
+    option.imageFileName = ''
+    await option.save()
+    if (previousUrl?.startsWith('/uploads/')) {
+      await deleteImage(previousUrl.slice('/uploads/'.length)).catch(() => {})
+    }
     res.status(204).end()
   } catch (error) {
     next(error)

@@ -17,7 +17,8 @@ const customRequestSchema = new mongoose.Schema({
   qty: { type: Number, default: 1 },
   placement: { type: String, default: '' },
   sides: { type: [designSideSchema], default: [] },
-  orderId: { type: String, default: '' }
+  orderId: { type: String, default: '' },
+  status: { type: String, enum: ['draft', 'ordered'], default: 'draft' }
 }, { timestamps: true })
 
 export default mongoose.model('CustomRequest', customRequestSchema)

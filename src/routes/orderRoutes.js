@@ -1,9 +1,10 @@
 import { Router } from 'express'
 import { asyncRoute } from '../middleware/adminAuth.js'
 import { authError } from '../services/adminAuth.js'
+import { verifyMsg91AccessToken } from '../services/msg91Auth.js'
 import { cancelCustomerOrder, createCustomerOrder, getCustomerOrder, listCustomerOrders } from '../operations/services/customerOrders.js'
 import {
-  cancelOrderForTracking, getOrderForTracking, requestTrackingOtp, verifyTrackingOtp
+  cancelOrderForTracking, getOrderForTracking, requestTrackingOtp, verifyTrackingMsg91, verifyTrackingOtp
 } from '../operations/services/orderTracking.js'
 
 // When a customer session cookie is present, their verified phone always
@@ -39,7 +40,7 @@ export default function orderRoutes(customerGuards, trackingConfig) {
   // phone alone. See operations/services/orderTracking.js for the sanitized,
   // internal-logistics-free response shape and the generic/enumeration-safe
   // OTP flow.
-  router.post('/track/request-otp', customerGuards.rateLimitOtp, asyncRoute(async (req, res) => {
+  router.post('/track/request-otp', asyncRoute(async (req, res) => {
     res.set('Cache-Control', 'no-store')
     res.json(await requestTrackingOtp({ orderId: req.body?.orderId, phone: req.body?.phone, ip: req.ip, config: trackingConfig }))
   }))
@@ -47,6 +48,16 @@ export default function orderRoutes(customerGuards, trackingConfig) {
   router.post('/track/verify-otp', asyncRoute(async (req, res) => {
     res.set('Cache-Control', 'no-store')
     res.json(await verifyTrackingOtp({ orderId: req.body?.orderId, phone: req.body?.phone, code: req.body?.code }))
+  }))
+
+  router.post('/track/verify-msg91', asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    res.json(await verifyTrackingMsg91({
+      orderId: req.body?.orderId,
+      accessToken: req.body?.accessToken,
+      config: trackingConfig,
+      verifyAccessToken: token => verifyMsg91AccessToken(token, trackingConfig.msg91AuthKey),
+    }))
   }))
 
   router.get('/track/:orderId', asyncRoute(async (req, res) => {

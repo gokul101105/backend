@@ -231,6 +231,13 @@ test('errorHandler preserves 502/503/504 codes and retryAfterMs, and dev CORS al
   app.get('/t429', () => {
     throw Object.assign(new Error('Please wait 9 seconds before trying again.'), { status: 429, code: 'OTP_COOLDOWN', retryAfterMs: 9000 })
   })
+  app.post('/duplicate', () => {
+    throw Object.assign(new Error('E11000 duplicate key error'), {
+      code: 11000,
+      keyPattern: { slug: 1 },
+      keyValue: { slug: 'hoodies' }
+    })
+  })
   app.use(errorHandler)
 
   const server = http.createServer(app)
@@ -246,6 +253,14 @@ test('errorHandler preserves 502/503/504 codes and retryAfterMs, and dev CORS al
     const body429 = await res429.json()
     assert.equal(body429.code, 'OTP_COOLDOWN')
     assert.equal(body429.retryAfterMs, 9000)
+
+    const duplicate = await fetch(`http://127.0.0.1:${port}/duplicate`, { method: 'POST' })
+    assert.equal(duplicate.status, 409)
+    assert.deepEqual(await duplicate.json(), {
+      message: 'This slug is already in use.',
+      code: 'DUPLICATE_KEY',
+      fields: { slug: 'This slug is already in use.' }
+    })
   } finally {
     server.close()
   }

@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { upload } from '../middleware/upload.js'
-import { createCustomRequest, downloadCustomRequestDesigns, listCustomRequests } from '../controllers/customRequestController.js'
+import { createCustomRequest, createCustomRequestDraft, downloadCustomRequestDesigns, listCustomRequests } from '../controllers/customRequestController.js'
 
 // Mounted before the blanket admin-origin write guard (same reasoning as
 // /api/orders and /api/contact) so the storefront can submit without an
@@ -13,6 +13,7 @@ export default function customRequestRoutes(guards) {
   // of field names isn't known upfront — upload.any() accepts them all and
   // the controller regroups req.files by fieldname.
   router.post('/', upload.any(), createCustomRequest)
+  router.post('/drafts', upload.any(), createCustomRequestDraft)
   router.get('/', guards.requireSession, guards.requireReady, listCustomRequests)
   router.get('/:id/download', guards.requireSession, guards.requireReady, downloadCustomRequestDesigns)
   return router

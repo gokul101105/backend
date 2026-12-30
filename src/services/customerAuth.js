@@ -124,7 +124,10 @@ export async function limitOtp(_ip, phone, config) {
   const expiresAt = new Date((bucket + 1) * otpAttemptWindow)
   const phoneCount = await incrementCounter(digest(bucket + ':phone:' + phone), expiresAt)
   if (phoneCount > config.otpSendMaxPerPhone15Min) {
-    throw authError(429, 'Too many code requests. Try again later.', 'OTP_RATE_LIMITED')
+    throw Object.assign(
+      authError(429, 'Too many code requests. Try again later.', 'OTP_RATE_LIMITED'),
+      { retryAfterMs: Math.max(1000, expiresAt.getTime() - Date.now()) },
+    )
   }
 }
 

@@ -3,7 +3,7 @@ import { readData } from './database.js'
 import { cancelCustomerOrder } from './customerOrders.js'
 import { clean } from '../utils/validate.js'
 import {
-  authError, consumeOtpChallenge, createOtpChallenge, limitOtp, normalizePhone, signTicket, verifyTicket
+  authError, consumeOnceToken, consumeOtpChallenge, createOtpChallenge, limitOtp, normalizePhone, signTicket, verifyTicket
 } from '../../services/customerAuth.js'
 
 const PURPOSE = 'order-track'
@@ -157,6 +157,20 @@ export async function verifyTrackingOtp({ orderId, phone, code }) {
   const order = await findOrderByPhone(orderId, phone)
   if (!order) throw GENERIC_INVALID()
   await consumeOtpChallenge({ phone: normalizePhone(phone), purpose: PURPOSE, code })
+  const token = signTicket({ orderId: order.orderId, phone: order.phone, scope: PURPOSE }, TICKET_TTL_MS)
+  return { token, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() }
+}
+
+// MSG91 widget verification path used by the storefront login flow. The
+// verified phone comes from MSG91, never from the browser request body.
+export async function verifyTrackingMsg91({ orderId, accessToken, config, verifyAccessToken }) {
+  const phone = await verifyAccessToken(accessToken)
+  if (!await consumeOnceToken('track-msg91', accessToken)) {
+    throw authError(401, 'This verification token has already been used. Please request a new OTP.', 'MSG91_TOKEN_REUSED')
+  }
+  await limitOtp(null, 'track-verify:' + phone, config)
+  const order = await findOrderByPhone(orderId, phone)
+  if (!order) throw GENERIC_INVALID()
   const token = signTicket({ orderId: order.orderId, phone: order.phone, scope: PURPOSE }, TICKET_TTL_MS)
   return { token, expiresAt: new Date(Date.now() + TICKET_TTL_MS).toISOString() }
 }

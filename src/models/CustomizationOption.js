@@ -8,7 +8,9 @@ const customizationOptionSchema = new mongoose.Schema({
   categoryName: { type: String, required: true, trim: true },
   enabled: { type: Boolean, default: false },
   colors: { type: [String], default: [] },
-  sizes: { type: [String], default: [] }
+  sizes: { type: [String], default: [] },
+  imageUrl: { type: String, default: '', trim: true },
+  imageFileName: { type: String, default: '', trim: true }
 }, { timestamps: true })
 
 export default mongoose.model('CustomizationOption', customizationOptionSchema)

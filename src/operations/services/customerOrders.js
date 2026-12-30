@@ -4,6 +4,8 @@ import { cancelOrder } from './workflows.js'
 import { readData, writeData } from './database.js'
 import { checkFields, clean, SIZES } from '../utils/validate.js'
 import { variantPrice, variantSnapshot } from '../utils/variants.js'
+import CustomRequest from '../../models/CustomRequest.js'
+import CustomizationOption from '../../models/CustomizationOption.js'
 
 const phonePattern = /^[+\d][\d\s()-]{6,19}$/
 
@@ -16,7 +18,7 @@ function primaryVariant(product) {
   return product.variants[0]
 }
 
-export function createCustomerOrder(input) {
+export async function createCustomerOrder(input) {
   if (!input || typeof input !== 'object') throw authError(400, 'This order is invalid. Please try again.')
   const fields = {}
   const customer = clean(input.customer)
@@ -32,13 +34,45 @@ export function createCustomerOrder(input) {
     checkFields(fields)
   }
 
-  return writeData(data => {
+  return writeData(async (data, session) => {
     const requestedStock = new Map()
-    const items = input.items.map((item, index) => {
+    const customDrafts = []
+    const items = []
+    for (const [index, item] of input.items.entries()) {
       const field = 'items.' + index + '.'
       if (!item || typeof item !== 'object') {
         fields[field + 'productId'] = 'Choose a product.'
-        return null
+        continue
+      }
+      if (item.kind === 'custom') {
+        const draftId = clean(item.customRequestId)
+        const draft = /^[a-f\d]{24}$/i.test(draftId)
+          ? await CustomRequest.findById(draftId).session(session)
+          : null
+        const option = draft
+          ? await CustomizationOption.findOne({ categorySlug: draft.category, enabled: true }).session(session)
+          : null
+        const categoryRecord = draft ? data.categories.find(row => row.slug === draft.category) : null
+        const qty = Number(draft?.qty)
+        if (!draft || draft.status !== 'draft' || draft.orderId) fields[field + 'customRequestId'] = 'This custom design is no longer available.'
+        if (!option || !categoryRecord?.defaultPrice) fields[field + 'customRequestId'] = 'This custom garment is no longer available.'
+        if (draft && !option?.colors.includes(draft.color)) fields[field + 'color'] = 'This colour is no longer available.'
+        if (draft && !option?.sizes.includes(draft.size)) fields[field + 'size'] = 'This size is no longer available.'
+        if (!Number.isSafeInteger(qty) || qty < 1 || qty > 20) fields[field + 'qty'] = 'Enter a quantity from 1 to 20.'
+        if (Object.keys(fields).some(key => key.startsWith(field))) continue
+        const images = draft.sides.flatMap(side => side.imageUrls.map(url => ({ url, label: side.label })))
+        items.push({
+          productName: `Custom ${categoryRecord.name}`,
+          category: draft.category,
+          color: draft.color,
+          size: draft.size,
+          qty,
+          price: Number(categoryRecord.defaultPrice),
+          kind: 'custom',
+          custom: { instructions: draft.placement, images },
+        })
+        customDrafts.push(draft)
+        continue
       }
       const product = data.products.find(row => row.id === item.productId)
       const qty = Number(item.qty)
@@ -46,15 +80,15 @@ export function createCustomerOrder(input) {
       if (!product || product.status !== 'published') fields[field + 'productId'] = 'This product is no longer available.'
       if (!SIZES.includes(size)) fields[field + 'size'] = 'Choose a valid size.'
       if (!Number.isSafeInteger(qty) || qty < 1 || qty > 20) fields[field + 'qty'] = 'Enter a quantity from 1 to 20.'
-      if (Object.keys(fields).some(key => key.startsWith(field))) return null
+      if (Object.keys(fields).some(key => key.startsWith(field))) continue
       const variant = primaryVariant(product)
       const stockKey = product.id + ':' + size
       const running = (requestedStock.get(stockKey)?.qty ?? 0) + qty
       requestedStock.set(stockKey, { product, variant, size, qty: running })
       if (running > variant.stock[size]) fields[field + 'qty'] = 'Only ' + variant.stock[size] + ' left in stock for this size.'
       const price = variantPrice(product, variant)
-      return { productId: product.id, productName: product.name, category: product.category, ...variantSnapshot(variant), size, qty, price, kind: 'regular' }
-    })
+      items.push({ productId: product.id, productName: product.name, category: product.category, ...variantSnapshot(variant), size, qty, price, kind: 'regular' })
+    }
     checkFields(fields)
 
     const subtotal = items.reduce((total, item) => total + item.price * item.qty, 0)
@@ -80,6 +114,11 @@ export function createCustomerOrder(input) {
       courier: '', tracking: '', cancelReason: '', timeline: [{ status: 'PLACED', detail: 'Placed via website checkout', at }]
     }
     data.orders.push(order)
+    for (const draft of customDrafts) {
+      draft.status = 'ordered'
+      draft.orderId = orderId
+      await draft.save({ session })
+    }
     return order
   })
 }

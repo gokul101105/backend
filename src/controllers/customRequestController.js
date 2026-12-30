@@ -97,9 +97,69 @@ export async function createCustomRequest(req, res, next) {
       qty,
       placement,
       sides,
-      orderId: order.orderId
+      orderId: order.orderId,
+      status: 'ordered'
     })
     res.status(201).json(saved)
+  } catch (error) {
+    next(error)
+  }
+}
+
+// Cart-first custom flow. Artwork is persisted as a draft and is converted
+// into a normal paid storefront order only by POST /api/orders at checkout.
+export async function createCustomRequestDraft(req, res, next) {
+  try {
+    let sidesMeta
+    try { sidesMeta = JSON.parse(req.body?.sidesMeta || '[]') } catch { sidesMeta = [] }
+    if (!Array.isArray(sidesMeta)) sidesMeta = []
+    sidesMeta = sidesMeta.filter((s) => s && typeof s.key === 'string' && typeof s.label === 'string').slice(0, MAX_SIDES)
+
+    const filesByKey = new Map()
+    for (const file of req.files ?? []) {
+      const match = FIELD_PATTERN.exec(file.fieldname)
+      if (!match) continue
+      const list = filesByKey.get(match[1]) ?? []
+      if (list.length < MAX_FILES_PER_SIDE) list.push(file)
+      filesByKey.set(match[1], list)
+    }
+    const totalFiles = sidesMeta.reduce((sum, side) => sum + (filesByKey.get(side.key)?.length ?? 0), 0)
+    const category = clean(req.body?.category)
+    const size = clean(req.body?.size)
+    const color = clean(req.body?.color)
+    const quantity = Number(req.body?.qty) || 1
+    const placement = clean(req.body?.placement)
+    const option = category ? await CustomizationOption.findOne({ categorySlug: category, enabled: true }) : null
+    const categoryRecord = category ? await readData(data => data.categories.find((row) => row.slug === category)) : null
+
+    checkFields({
+      ...(totalFiles ? {} : { design: 'Upload at least one design to continue.' }),
+      ...(option ? {} : { category: 'This garment is not available for customization right now.' }),
+      ...(option && !categoryRecord?.defaultPrice ? { category: 'This garment needs a default price set before it can be ordered.' } : {}),
+      ...(option && !option.colors.includes(color) ? { color: 'Choose an available colour.' } : {}),
+      ...(option && !option.sizes.includes(size) ? { size: 'Choose an available size.' } : {}),
+      ...(!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20 ? { qty: 'Choose a quantity from 1 to 20.' } : {})
+    })
+
+    const sides = await Promise.all(sidesMeta.map(async (side) => {
+      const files = filesByKey.get(side.key) ?? []
+      const imageUrls = await Promise.all(files.map((file) => saveImage(file).then((id) => `/uploads/${id}`)))
+      return { key: clean(side.key), label: clean(side.label), imageUrls }
+    }))
+    const saved = await CustomRequest.create({ category, size, color, qty: quantity, placement, sides, status: 'draft', orderId: '' })
+    const images = sides.flatMap((side) => side.imageUrls.map((url) => ({ url, label: side.label })))
+    res.status(201).json({
+      customRequestId: saved._id.toString(),
+      productName: `Custom ${categoryRecord?.name ?? option.categoryName}`,
+      category,
+      categoryName: categoryRecord?.name ?? option.categoryName,
+      color,
+      size,
+      qty: quantity,
+      price: Number(categoryRecord.defaultPrice),
+      images,
+      instructions: placement,
+    })
   } catch (error) {
     next(error)
   }
