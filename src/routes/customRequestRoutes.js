@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { upload } from '../middleware/upload.js'
 import { createCustomRequest, createCustomRequestDraft, downloadCustomRequestDesigns, listCustomRequests } from '../controllers/customRequestController.js'
+import { requireStorefrontLive } from '../middleware/storefrontAvailability.js'
 
 // Mounted before the blanket admin-origin write guard (same reasoning as
 // /api/orders and /api/contact) so the storefront can submit without an
@@ -8,6 +9,7 @@ import { createCustomRequest, createCustomRequestDraft, downloadCustomRequestDes
 // themselves here directly.
 export default function customRequestRoutes(guards) {
   const router = Router()
+  router.use((req, res, next) => ['GET'].includes(req.method) ? next() : requireStorefrontLive(req, res, next))
   // Each design side (front/back, plus any customer-added side such as a
   // sleeve) submits its files under a `design_<key>` field name, so the set
   // of field names isn't known upfront — upload.any() accepts them all and

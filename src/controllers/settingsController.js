@@ -4,8 +4,8 @@ export async function getSettings(req, res, next) {
   try {
     const value = await settings.get()
     if (req.query.public === 'true') {
-      const { storeName, email, phone, address, shippingFee, freeShippingThreshold } = value
-      return res.json({ storeName, email, phone, address, shippingFee, freeShippingThreshold })
+      const { storeName, email, phone, address, shippingFee, freeShippingThreshold, comingSoon } = value
+      return res.json({ storeName, email, phone, address, shippingFee, freeShippingThreshold, comingSoon })
     }
     res.json(value)
   } catch (error) { next(error) }

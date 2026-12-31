@@ -15,6 +15,12 @@ function prepareSettings(input) {
   const limit = Number(input.lowStockLimit)
   const shippingFee = Number(input.shippingFee)
   const freeShippingThreshold = Number(input.freeShippingThreshold)
+  const comingSoonInput = input.comingSoon && typeof input.comingSoon === 'object' ? input.comingSoon : {}
+  const comingSoon = {
+    enabled: Boolean(comingSoonInput.enabled),
+    desktopImageUrl: clean(comingSoonInput.desktopImageUrl),
+    mobileImageUrl: clean(comingSoonInput.mobileImageUrl)
+  }
   checkFields({
     ...(!storeName && { storeName: 'Enter the store name.' }),
     ...(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && { email: 'Enter a valid email address.' }),
@@ -24,7 +30,10 @@ function prepareSettings(input) {
     ...((!numeric(input.shippingFee) || shippingFee < 0) && { shippingFee: 'Enter a delivery charge of 0 or more.' }),
     ...((!numeric(input.freeShippingThreshold) || freeShippingThreshold < 0) && { freeShippingThreshold: 'Enter an order value of 0 or more.' })
   })
-  return { storeName, email, phone, address, lowStockLimit: limit, shippingFee, freeShippingThreshold }
+  checkFields({
+    ...(comingSoon.enabled && !comingSoon.desktopImageUrl && { 'comingSoon.desktopImageUrl': 'Upload a desktop Coming Soon banner before enabling the mode.' })
+  })
+  return { storeName, email, phone, address, lowStockLimit: limit, shippingFee, freeShippingThreshold, comingSoon }
 }
 
 export const settings = {

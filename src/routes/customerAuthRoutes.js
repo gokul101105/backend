@@ -12,6 +12,7 @@ import {
   normalizeEmail, normalizePhone, revokeAllSessions, revokeSession, signTicket, validEmail,
   verifyTicket
 } from '../services/customerAuth.js'
+import { requireStorefrontLive } from '../middleware/storefrontAvailability.js'
 
 const googleLinkExpired = () => authError(
   401,
@@ -29,6 +30,8 @@ export default function customerAuthRoutes(config, guards, { verifyGoogleToken =
     res.set('Cache-Control', 'no-store')
     next()
   })
+  router.use((req, res, next) => req.path === '/cart' && ['PUT', 'POST', 'DELETE'].includes(req.method)
+    ? requireStorefrontLive(req, res, next) : next())
 
   async function sendSessionCookie(res, customer) {
     const session = await newSession(customer, config)

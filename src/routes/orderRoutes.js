@@ -6,6 +6,7 @@ import { cancelCustomerOrder, createCustomerOrder, getCustomerOrder, listCustome
 import {
   cancelOrderForTracking, getOrderForTracking, requestTrackingOtp, verifyTrackingMsg91, verifyTrackingOtp
 } from '../operations/services/orderTracking.js'
+import { requireStorefrontLive } from '../middleware/storefrontAvailability.js'
 
 // When a customer session cookie is present, their verified phone always
 // wins over whatever phone a request body/query claims — so a logged-in
@@ -15,6 +16,7 @@ import {
 export default function orderRoutes(customerGuards, trackingConfig) {
   const router = Router()
   router.use(customerGuards.optionalCustomerSession)
+  router.use(requireStorefrontLive)
 
   router.post('/', asyncRoute(async (req, res) => {
     const body = req.customer ? { ...req.body, phone: req.customer.phone || req.body.phone } : req.body
