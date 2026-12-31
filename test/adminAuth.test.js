@@ -43,7 +43,7 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
   })
   process.env.ADMIN_ORIGINS = origin
   process.env.CORS_ORIGIN = storefront
-  process.env.NODE_ENV = Node_env
+  process.env.NODE_ENV = 'test'
   await mongoose.connect(testUri, { dbName, serverSelectionTimeoutMS: 5000 })
   await initAdminAuth()
   const { default: app } = await import('../src/app.js')
