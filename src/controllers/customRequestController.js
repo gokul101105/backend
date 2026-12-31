@@ -10,6 +10,25 @@ import { createCustomRequestOrder } from '../operations/services/customRequestOr
 const MAX_SIDES = 6
 const MAX_FILES_PER_SIDE = 5
 const FIELD_PATTERN = /^design_([a-zA-Z0-9_-]{1,64})$/
+const PREVIEW_FIELD_PATTERN = /^preview_([a-zA-Z0-9_-]{1,64})$/
+
+function previewMetaFromBody(value) {
+  try {
+    const parsed = JSON.parse(value || '[]')
+    return Array.isArray(parsed) ? parsed.filter((entry) => entry && typeof entry.key === 'string' && typeof entry.label === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+async function savePreviewImages(filesByKey, metadata) {
+  return Promise.all(metadata.map(async (entry) => {
+    const file = filesByKey.get(entry.key)?.[0]
+    if (!file) return null
+    const id = await saveImage(file)
+    return { key: clean(entry.key), label: clean(entry.label), url: `/uploads/${id}` }
+  })).then((rows) => rows.filter(Boolean))
+}
 
 // The storefront can't know its field names upfront (a customer may add
 // "sides" like a sleeve or pocket beyond front/back), so every file rides in
@@ -35,13 +54,18 @@ export async function createCustomRequest(req, res, next) {
       .slice(0, MAX_SIDES)
 
     const filesByKey = new Map()
+    const previewFilesByKey = new Map()
     for (const file of req.files ?? []) {
       const match = FIELD_PATTERN.exec(file.fieldname)
-      if (!match) continue
-      const key = match[1]
-      const list = filesByKey.get(key) ?? []
-      if (list.length < MAX_FILES_PER_SIDE) list.push(file)
-      filesByKey.set(key, list)
+      if (match) {
+        const key = match[1]
+        const list = filesByKey.get(key) ?? []
+        if (list.length < MAX_FILES_PER_SIDE) list.push(file)
+        filesByKey.set(key, list)
+        continue
+      }
+      const previewMatch = PREVIEW_FIELD_PATTERN.exec(file.fieldname)
+      if (previewMatch) previewFilesByKey.set(previewMatch[1], [file])
     }
 
     const totalFiles = sidesMeta.reduce((sum, s) => sum + (filesByKey.get(s.key)?.length ?? 0), 0)
@@ -82,13 +106,14 @@ export async function createCustomRequest(req, res, next) {
         return { key: clean(s.key), label: clean(s.label), imageUrls }
       })
     )
+    const previewImages = await savePreviewImages(previewFilesByKey, previewMetaFromBody(req.body?.previewMeta))
     const qty = Number(req.body?.qty) || 1
     const placement = clean(req.body?.placement)
 
     // The category already carries a validated price, so this becomes a
     // real order immediately — it shows up in Orders like any other order,
     // with no separate admin step.
-    const order = await createCustomRequestOrder({ name, phone, address, city, category, color, size, qty, placement, sides }, price)
+    const order = await createCustomRequestOrder({ name, phone, address, city, category, color, size, qty, placement, sides, previewImages }, price)
 
     const saved = await CustomRequest.create({
       name,
@@ -101,6 +126,7 @@ export async function createCustomRequest(req, res, next) {
       qty,
       placement,
       sides,
+      previewImages,
       orderId: order.orderId,
       status: 'ordered'
     })
@@ -120,12 +146,17 @@ export async function createCustomRequestDraft(req, res, next) {
     sidesMeta = sidesMeta.filter((s) => s && typeof s.key === 'string' && typeof s.label === 'string').slice(0, MAX_SIDES)
 
     const filesByKey = new Map()
+    const previewFilesByKey = new Map()
     for (const file of req.files ?? []) {
       const match = FIELD_PATTERN.exec(file.fieldname)
-      if (!match) continue
-      const list = filesByKey.get(match[1]) ?? []
-      if (list.length < MAX_FILES_PER_SIDE) list.push(file)
-      filesByKey.set(match[1], list)
+      if (match) {
+        const list = filesByKey.get(match[1]) ?? []
+        if (list.length < MAX_FILES_PER_SIDE) list.push(file)
+        filesByKey.set(match[1], list)
+        continue
+      }
+      const previewMatch = PREVIEW_FIELD_PATTERN.exec(file.fieldname)
+      if (previewMatch) previewFilesByKey.set(previewMatch[1], [file])
     }
     const totalFiles = sidesMeta.reduce((sum, side) => sum + (filesByKey.get(side.key)?.length ?? 0), 0)
     const category = clean(req.body?.category)
@@ -155,7 +186,10 @@ export async function createCustomRequestDraft(req, res, next) {
       const imageUrls = await Promise.all(files.map((file) => saveImage(file).then((id) => `/uploads/${id}`)))
       return { key: clean(side.key), label: clean(side.label), imageUrls }
     }))
+    const previewImages = await savePreviewImages(previewFilesByKey, previewMetaFromBody(req.body?.previewMeta))
     const saved = await CustomRequest.create({ category, size, color, qty: quantity, placement, sides, status: 'draft', orderId: '' })
+    saved.previewImages = previewImages
+    await saved.save()
     const images = sides.flatMap((side) => side.imageUrls.map((url) => ({ url, label: side.label })))
     res.status(201).json({
       customRequestId: saved._id.toString(),
@@ -167,6 +201,7 @@ export async function createCustomRequestDraft(req, res, next) {
       qty: quantity,
       price: Number(price),
       images,
+      previewImages,
       instructions: placement,
     })
   } catch (error) {

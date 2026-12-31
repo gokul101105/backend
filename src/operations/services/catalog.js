@@ -64,6 +64,14 @@ function prepareVariants(input, baseSku, taken, fields) {
   })
 }
 
+function nextProductId(products) {
+  const highest = (products ?? []).reduce((max, product) => {
+    const number = Number(/^p(\d+)$/i.exec(product.id ?? '')?.[1] ?? 0)
+    return Math.max(max, number)
+  }, 0)
+  return 'p' + String(highest + 1)
+}
+
 function productRecord(data, input, current) {
   const name = clean(input.name)
   const slug = clean(input.slug)
@@ -90,7 +98,7 @@ function productRecord(data, input, current) {
   checkFields(fields)
   const now = new Date().toISOString()
   return {
-    id: current?.id ?? makeId('p'), name, slug, sku, description: clean(input.description),
+    id: current?.id ?? nextProductId(data.products), name, slug, sku, description: clean(input.description),
     category, designId, price: Number(input.price), mrp: Number(mrp), variants,
     tags: [...new Set((input.tags ?? []).map(clean).filter(Boolean))], images,
     imageUrl: images[0]?.url ?? '', status: input.status, createdAt: current?.createdAt ?? now, updatedAt: now

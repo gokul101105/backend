@@ -6,6 +6,12 @@ const designSideSchema = new mongoose.Schema({
   imageUrls: { type: [String], default: [] }
 }, { _id: false })
 
+const previewImageSchema = new mongoose.Schema({
+  key: { type: String, required: true, trim: true },
+  label: { type: String, required: true, trim: true },
+  url: { type: String, required: true, trim: true }
+}, { _id: false })
+
 const customRequestSchema = new mongoose.Schema({
   // Draft custom designs are created before checkout, so contact details are
   // intentionally empty until the normal cart checkout flow supplies them.
@@ -19,6 +25,7 @@ const customRequestSchema = new mongoose.Schema({
   qty: { type: Number, default: 1 },
   placement: { type: String, default: '' },
   sides: { type: [designSideSchema], default: [] },
+  previewImages: { type: [previewImageSchema], default: [] },
   orderId: { type: String, default: '' },
   status: { type: String, enum: ['draft', 'ordered'], default: 'draft' }
 }, { timestamps: true })

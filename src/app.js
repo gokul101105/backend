@@ -24,6 +24,7 @@ import couponRoutes from './routes/couponRoutes.js'
 import settingsRoutes from './routes/settingsRoutes.js'
 import customerAuthRoutes from './routes/customerAuthRoutes.js'
 import customerAdminRoutes from './routes/customerAdminRoutes.js'
+import paymentRoutes from './routes/paymentRoutes.js'
 import { adminAuthConfig } from './config/adminAuth.js'
 import { adminGuards } from './middleware/adminAuth.js'
 import { customerAuthConfig } from './config/customerAuth.js'
@@ -74,6 +75,7 @@ app.get('/api/collections/:slug/image', getCollectionImage)
 // a logged-in customer's verified phone override anything the body/query
 // claims, while guest checkout (no session) is unchanged.
 app.use('/api/orders', orderRoutes(custGuards, customerConfig))
+app.use('/api', paymentRoutes)
 
 // Public Contact Us submission — same early-mount reasoning as /api/orders;
 // the router itself gates its own GET (admin inbox) with guards.requireSession.

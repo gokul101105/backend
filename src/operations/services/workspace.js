@@ -82,7 +82,7 @@ export const dashboard = day => readData(data => {
 
 const recordKeys = {
   products: 'id', orders: 'orderId', returns: 'id', categories: 'slug',
-  collections: 'slug', designs: 'id', 'inventory-log': 'id'
+  collections: 'slug', designs: 'id', 'inventory-log': 'id', coupons: 'code'
 }
 const object = value => value && typeof value === 'object' && !Array.isArray(value)
 const identifier = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,119}$/i.test(value)

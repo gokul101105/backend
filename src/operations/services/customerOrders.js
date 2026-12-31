@@ -18,6 +18,19 @@ function primaryVariant(product) {
   return product.variants[0]
 }
 
+function activeCoupon(coupon, today = new Date().toISOString().slice(0, 10)) {
+  return Boolean(coupon?.active && coupon.start <= today && coupon.end >= today &&
+    (Number(coupon.used) || 0) < Number(coupon.limit))
+}
+
+function couponDiscount(subtotal, coupon) {
+  if (!coupon || subtotal < Number(coupon.minOrder || 0)) return 0
+  const discount = coupon.type === 'flat'
+    ? Number(coupon.amount) || 0
+    : (subtotal * (Number(coupon.percent) || 0)) / 100
+  return Math.min(subtotal, Math.round(discount))
+}
+
 export async function createCustomerOrder(input) {
   if (!input || typeof input !== 'object') throw authError(400, 'This order is invalid. Please try again.')
   const fields = {}
@@ -73,7 +86,7 @@ export async function createCustomerOrder(input) {
           qty,
           price: Number(customPrice),
           kind: 'custom',
-          custom: { instructions: draft.placement, images },
+          custom: { instructions: draft.placement, images, previewImages: draft.previewImages ?? [] },
         })
         customDrafts.push(draft)
         continue
@@ -96,7 +109,15 @@ export async function createCustomerOrder(input) {
     checkFields(fields)
 
     const subtotal = items.reduce((total, item) => total + item.price * item.qty, 0)
-    const discount = Math.min(Math.max(0, Number(input.discount) || 0), subtotal)
+    const couponCode = clean(input.couponCode).toUpperCase()
+    const coupon = couponCode ? data.coupons.find(row => row.code === couponCode) : null
+    if (couponCode && (!coupon || !activeCoupon(coupon))) {
+      fields.couponCode = 'This coupon is no longer valid.'
+    } else if (couponCode && subtotal < Number(coupon.minOrder || 0)) {
+      fields.couponCode = `This coupon requires a minimum order of ${coupon.minOrder}.`
+    }
+    checkFields(fields)
+    const discount = couponDiscount(subtotal, coupon)
     // Falls back to the values this used to hardcode, in case a workspace
     // was imported before the admin ever saved the new Delivery charge fields.
     const freeShippingThreshold = data.settings.freeShippingThreshold ?? 999
@@ -111,13 +132,16 @@ export async function createCustomerOrder(input) {
 
     const following = data.orders.reduce((highest, order) => Math.max(highest, Number(/^WEB-(\d+)$/.exec(order.orderId)?.[1] ?? 0)), 0) + 1
     const orderId = 'WEB-' + String(following).padStart(6, '0')
+    const payment = input.payment && typeof input.payment === 'object' ? input.payment : {}
     const order = {
       orderId, requestKey: '', requestHash: '', source: 'website', sourceDetail: '', customer, phone,
       fulfilment: 'delivery', address, city, orderNote: '', paymentStatus: 'paid', paymentMethod: 'online',
-      placedAt: at, status: 'PLACED', items, subtotal, discount, shipping, total,
+      paymentReference: clean(payment.razorpayPaymentId), paymentOrderId: clean(payment.razorpayOrderId),
+      placedAt: at, status: 'PLACED', items, subtotal, discount, couponCode, shipping, total,
       courier: '', tracking: '', cancelReason: '', timeline: [{ status: 'PLACED', detail: 'Placed via website checkout', at }]
     }
     data.orders.push(order)
+    if (coupon) coupon.used = (Number(coupon.used) || 0) + 1
     for (const draft of customDrafts) {
       draft.status = 'ordered'
       draft.orderId = orderId
