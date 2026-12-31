@@ -9,8 +9,9 @@ import AdminSession from '../src/models/AdminSession.js'
 import { digest, hashPassword, initAdminAuth, verifyPassword } from '../src/services/adminAuth.js'
 
 const origin = process.env.ADMIN_ORIGINS
-const storefront = 'http://localhost:5173'
+const storefront = process.env.CORS_ORIGIN
 const testUri = process.env.TEST_MONGODB_URI
+let Node_env =   process.env.NODE_ENV
 
 test('password hashing uses a fresh salt and verifies only the correct password', async () => {
   const password = 'a sufficiently long password'
@@ -42,7 +43,7 @@ test('admin accounts, sessions and public content against MongoDB', { skip: !tes
   })
   process.env.ADMIN_ORIGINS = origin
   process.env.CORS_ORIGIN = storefront
-  process.env.NODE_ENV = 'test'
+  process.env.NODE_ENV = Node_env
   await mongoose.connect(testUri, { dbName, serverSelectionTimeoutMS: 5000 })
   await initAdminAuth()
   const { default: app } = await import('../src/app.js')
