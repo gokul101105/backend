@@ -8,7 +8,7 @@ import AdminUser from '../src/models/AdminUser.js'
 import AdminSession from '../src/models/AdminSession.js'
 import { digest, hashPassword, initAdminAuth, verifyPassword } from '../src/services/adminAuth.js'
 
-const origin = 'http://localhost:5174'
+const origin = process.env.ADMIN_ORIGINS
 const storefront = 'http://localhost:5173'
 const testUri = process.env.TEST_MONGODB_URI
 
