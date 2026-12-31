@@ -8,10 +8,10 @@ import AdminUser from '../src/models/AdminUser.js'
 import AdminSession from '../src/models/AdminSession.js'
 import { digest, hashPassword, initAdminAuth, verifyPassword } from '../src/services/adminAuth.js'
 
-const origin = process.env.ADMIN_ORIGINS
-const storefront = process.env.CORS_ORIGIN
+const origin = 'http://localhost:5174'
+const storefront = 'http://localhost:5173'
 const testUri = process.env.TEST_MONGODB_URI
-let Node_env =   process.env.NODE_ENV
+
 
 test('password hashing uses a fresh salt and verifies only the correct password', async () => {
   const password = 'a sufficiently long password'
