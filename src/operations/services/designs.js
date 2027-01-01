@@ -1,4 +1,4 @@
-import { collectionService } from './database.js'
+import { collectionService, findRecord, writeData } from './database.js'
 import { checkFields, clean, imageUrlAllowed, makeId } from '../utils/validate.js'
 
 export const designs = collectionService('designs', 'id', (_data, input, current) => {
@@ -22,4 +22,13 @@ export const designs = collectionService('designs', 'id', (_data, input, current
   if (data.products.some(product => product.designId === design.id)) {
     throw new Error('Remove this print design from its linked products before deleting it.')
   }
+})
+
+designs.bulkRemove = ids => writeData(data => {
+  const selected = ids.map(id => findRecord(data.designs, 'id', id))
+  if (selected.some(design => data.products.some(product => product.designId === design.id))) {
+    throw new Error('Remove linked print designs from their products before deleting them.')
+  }
+  data.designs = data.designs.filter(design => !ids.includes(design.id))
+  return selected
 })

@@ -19,7 +19,7 @@ function expose(name, service, methods) {
 }
 expose('products', products, ['list', 'get', 'create', 'update', 'remove', 'duplicate', 'setStatus'])
 for (const [name, service] of Object.entries({ categories, collections, sections, designs })) {
-  expose(name, service, ['list', 'get', 'create', 'update', 'remove'])
+  expose(name, service, ['list', 'get', 'create', 'update', 'remove', 'bulkRemove'])
 }
 expose('inventoryLog', inventoryLog, ['list'])
 expose('orders', orders, ['list', 'get'])
